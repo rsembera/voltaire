@@ -4,7 +4,7 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 
 ## Status
 
-**Not yet started** — project spec only.
+**v0.1.0** — Core features complete, in daily use.
 
 ## Philosophy
 
@@ -21,41 +21,42 @@ Voltaire is a battery hub with four views:
 - Current battery percentage and charging status
 - Power draw in watts
 - Estimated time remaining (discharge) or time to full (charging)
-- At-a-glance summary — the view you check most often
+- Charge threshold display
+- Auto-refreshes every 5 seconds
 
 ### History
 - Battery level over time (24-hour, 48-hour, weekly views)
-- Charge/discharge rate trends
-- Smooth, animated Chart.js graphs in an embedded WebKit panel
+- Power draw trends
+- Charging/discharging segments colour-coded (blue = on battery, green = charging)
+- Smooth Chart.js graphs with tooltips
+- Bundled Chart.js — no CDN dependency
 
 ### Health
 - Design capacity vs. current full capacity (health percentage)
 - Cycle count
 - Current voltage
-- Battery degradation over time (as data accumulates)
+- Battery degradation tracking (as data accumulates over time)
 
 ### Processes
 - Top battery consumers ranked by cumulative CPU time
 - Configurable time window (last hour, last 24 hours)
 - Per-process CPU percentage — a practical proxy for battery impact
-- Not iOS-level watt attribution, but genuinely useful
+- Relative level bars for visual comparison
 
 ## Architecture
 
 ### Data Collection Daemon
 - Lightweight Python systemd user service
-- Logs battery stats to SQLite every few minutes
-- Snapshots per-process CPU time at each interval
-- Reads from `/sys/class/power_supply/BAT0/`
+- Logs battery stats and top 20 processes to SQLite every 60 seconds
+- Reads from `/sys/class/power_supply/BAT0/` and `/proc/`
+- Database at `~/.local/share/voltaire/voltaire.db` (XDG-compliant)
+- WAL mode for concurrent read/write
 
 ### UI: GTK4 + Libadwaita (Hybrid)
-- Native GNOME shell: headerbar, sidebar/tab navigation, system theme support
-- Embedded WebKitWebView panels for Chart.js graphs (animated, tooltips, gradient fills)
+- Native GNOME shell: headerbar with ViewSwitcher, Adw.PreferencesGroup rows
+- Embedded WebKitWebView panel for Chart.js history graphs
 - Native GTK widgets for dashboard stats, health info, process list
 - Best of both worlds: native chrome, beautiful charts
-
-### Why Hybrid?
-PyWebView wraps the entire UI in a browser engine. Going full GTK means native widgets but losing Chart.js's polished graphs. The hybrid approach uses GTK4/Libadwaita for the app shell and native widgets, with a small WebKit view only where Chart.js shines — the history graphs. No unnecessary browser engine overhead for text and labels.
 
 ## Tech Stack
 
@@ -63,38 +64,75 @@ PyWebView wraps the entire UI in a browser engine. Going full GTK means native w
 |-----------|------------|
 | Language | Python 3 |
 | UI Framework | GTK4 + Libadwaita |
-| Charts | Chart.js (in embedded WebKitWebView) |
-| Database | SQLite |
+| Charts | Chart.js 4.4 (bundled, in WebKitWebView) |
+| Database | SQLite (WAL mode) |
 | Service | systemd user unit |
 | Process Data | `/proc/` (per-process CPU time) |
+
+## Dependencies
+
+- `python3`, `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-adw-1` (GTK4/Libadwaita)
+- `gir1.2-webkit-6.0` (WebKitGTK for Chart.js graphs)
+- `sqlite3` (Python stdlib)
+
+## Installation
+
+```bash
+# Clone
+git clone https://github.com/rsembera/voltaire.git
+cd voltaire
+
+# Install the daemon
+cp voltaire-daemon.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now voltaire-daemon.service
+
+# Install desktop entry (optional)
+cp voltaire.desktop ~/.local/share/applications/
+update-desktop-database ~/.local/share/applications/
+
+# Run
+python3 -m voltaire.app
+```
 
 ## Data Sources
 
 ```bash
-# Battery percentage
-/sys/class/power_supply/BAT0/capacity
-
-# Status (Charging, Discharging, Full, Not charging)
-/sys/class/power_supply/BAT0/status
-
-# Current energy (µWh)
-/sys/class/power_supply/BAT0/energy_now
-
-# Design capacity (µWh)
-/sys/class/power_supply/BAT0/energy_full_design
-
-# Current full capacity (µWh) — shows degradation
-/sys/class/power_supply/BAT0/energy_full
-
-# Power draw (µW)
-/sys/class/power_supply/BAT0/power_now
-
-# Voltage (µV)
-/sys/class/power_supply/BAT0/voltage_now
-
-# Cycle count (if available)
-/sys/class/power_supply/BAT0/cycle_count
+/sys/class/power_supply/BAT0/capacity              # Battery percentage
+/sys/class/power_supply/BAT0/status                 # Charging, Discharging, Full
+/sys/class/power_supply/BAT0/energy_now             # Current energy (µWh)
+/sys/class/power_supply/BAT0/energy_full            # Current full capacity (µWh)
+/sys/class/power_supply/BAT0/energy_full_design     # Design capacity (µWh)
+/sys/class/power_supply/BAT0/power_now              # Power draw (µW)
+/sys/class/power_supply/BAT0/voltage_now            # Voltage (µV)
+/sys/class/power_supply/BAT0/cycle_count            # Charge cycles
+/sys/class/power_supply/BAT0/charge_control_start_threshold  # Charge start threshold
+/sys/class/power_supply/BAT0/charge_control_end_threshold    # Charge end threshold
 ```
+
+## Roadmap
+
+### v1.0 — Essential
+
+- **Data retention policy** — auto-prune entries older than 30 days
+- **No-battery graceful handling** — friendly message on desktops without `/sys/class/power_supply/BAT0`
+- **Dark mode verification** — ensure Chart.js graphs respect GTK dark/light theme correctly
+- **App icon** — custom icon for GNOME app launcher
+- **Dashboard scrolling** — scroll support for smaller windows
+- **CLI entry point** — clean `voltaire` command via alias or console_scripts
+
+### v1.1 — Nice to Have
+
+- **Notifications** — low battery warnings, fully charged alerts
+- **CSV export** — export history data for external analysis
+- **Configurable sampling interval** — user-adjustable daemon frequency
+
+### Future
+
+- **Packaging** — `.deb` package, possibly Flatpak
+- **Long-term health tracking** — graph battery capacity degradation over weeks/months
+- **System tray indicator** — once GNOME/Wayland properly supports it
+- **Suspend/resume awareness** — detect and annotate suspend gaps in history graphs
 
 ## Why "Voltaire"?
 

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Voltaire
+Comment=Lightweight battery hub for Linux
+Exec=python3 -m voltaire.app
+Path=/home/rick/Applications/voltaire
+Icon=battery-good-symbolic
+Terminal=false
+Type=Application
+Categories=Utility;System;Monitor;
+Keywords=battery;power;monitor;health;
