@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=Voltaire
 Comment=Lightweight battery hub for Linux
-Exec=python3 -m voltaire.app
+Exec=bash -c "cd /home/rick/Applications/voltaire && python3 -m voltaire.app"
 Path=/home/rick/Applications/voltaire
 Icon=voltaire
 Terminal=false
