@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="chart.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: transparent;
+    padding: 16px;
+    color: #333;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { color: #eee; }
+  }
+  .chart-container {
+    position: relative;
+    width: 100%;
+    height: 280px;
+    margin-bottom: 24px;
+  }
+  .window-buttons {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+</style>
+</head>
+<body>
+  <div class="window-buttons">
+    <button id="btn-24h" onclick="setWindow('24h')" class="active">24 Hours</button>
+    <button id="btn-48h" onclick="setWindow('48h')">48 Hours</button>
+    <button id="btn-7d" onclick="setWindow('7d')">7 Days</button>
+  </div>
+
+  <div style="display:flex; justify-content:center; gap:16px; margin-bottom:12px; font-size:13px;">
+    <span><span style="display:inline-block;width:12px;height:12px;background:#3584e4;border-radius:2px;margin-right:4px;vertical-align:middle;"></span>On Battery</span>
+    <span><span style="display:inline-block;width:12px;height:12px;background:#2ec27e;border-radius:2px;margin-right:4px;vertical-align:middle;"></span>Charging</span>
+  </div>
+
+  <h3 style="margin-bottom: 8px;">Battery Level</h3>
+  <div class="chart-container">
+    <canvas id="levelChart"></canvas>
+  </div>
+
+  <h3 style="margin-bottom: 8px;">Power Draw (Watts)</h3>
+  <div class="chart-container">
+    <canvas id="powerChart"></canvas>
+  </div>
+
+<script>
+  let levelChart, powerChart;
+  let currentWindow = '24h';
+  let currentData = [];
+
+  function getColors() {
+    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    return {
+      text: dark ? '#ddd' : '#333',
+      grid: dark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)',
+      batteryLine: '#3584e4',
+      batteryFill: dark ? 'rgba(53,132,228,0.2)' : 'rgba(53,132,228,0.15)',
+      chargingLine: '#2ec27e',
+      chargingFill: dark ? 'rgba(46,194,126,0.2)' : 'rgba(46,194,126,0.15)',
+      powerLine: '#e66100',
+      powerFill: dark ? 'rgba(230,97,0,0.2)' : 'rgba(230,97,0,0.15)',
+    };
+  }
+
+  function segmentColor(colorBattery, colorCharging) {
+    return (ctx) => {
+      if (!currentData.length) return colorBattery;
+      const i = ctx.p0DataIndex;
+      return currentData[i] && currentData[i].charging ? colorCharging : colorBattery;
+    };
+  }
+
+  function initCharts() {
+    const c = getColors();
+
+    levelChart = new Chart(document.getElementById('levelChart').getContext('2d'), {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [{
+          label: 'Battery %',
+          data: [],
+          segment: {
+            borderColor: (ctx) => segmentColor(c.batteryLine, c.chargingLine)(ctx),
+            backgroundColor: (ctx) => segmentColor(c.batteryFill, c.chargingFill)(ctx),
+          },
+          borderColor: c.batteryLine,
+          backgroundColor: c.batteryFill,
+          fill: true,
+          tension: 0.3,
+          pointRadius: 0,
+          pointHitRadius: 10,
+          borderWidth: 2,
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 400 },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              afterLabel: (ctx) => {
+                const d = currentData[ctx.dataIndex];
+                return d && d.charging ? '(Charging)' : '(On Battery)';
+              }
+            }
+          }
+        },
+        scales: {
+          x: { ticks: { color: c.text, maxTicksLimit: 8, maxRotation: 0 }, grid: { color: c.grid } },
+          y: { min: 0, max: 100, ticks: { color: c.text }, grid: { color: c.grid } }
+        }
+      }
+    });
+
+    powerChart = new Chart(document.getElementById('powerChart').getContext('2d'), {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [{
+          label: 'Power (W)',
+          data: [],
+          segment: {
+            borderColor: (ctx) => segmentColor(c.powerLine, c.chargingLine)(ctx),
+          },
+          borderColor: c.powerLine,
+          backgroundColor: c.powerFill,
+          fill: true,
+          tension: 0.3,
+          pointRadius: 0,
+          pointHitRadius: 10,
+          borderWidth: 2,
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 400 },
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { color: c.text, maxTicksLimit: 8, maxRotation: 0 }, grid: { color: c.grid } },
+          y: { min: 0, ticks: { color: c.text }, grid: { color: c.grid } }
+        }
+      }
+    });
+  }
+
+  function updateData(jsonStr) {
+    const data = JSON.parse(jsonStr);
+    currentData = data;
+    const labels = data.map(d => d.time);
+    const levels = data.map(d => d.capacity_pct);
+    const power = data.map(d => d.power_w);
+
+    levelChart.data.labels = labels;
+    levelChart.data.datasets[0].data = levels;
+    levelChart.update();
+
+    powerChart.data.labels = labels;
+    powerChart.data.datasets[0].data = power;
+    powerChart.update();
+  }
+
+  function setWindow(w) {
+    currentWindow = w;
+    document.querySelectorAll('.window-buttons button').forEach(b => b.classList.remove('active'));
+    document.getElementById('btn-' + w).classList.add('active');
+    window.webkit.messageHandlers.voltaire.postMessage(w);
+  }
+
+  // Style the buttons
+  document.querySelectorAll('.window-buttons button').forEach(btn => {
+    btn.style.cssText = 'padding: 6px 16px; border: 1px solid #999; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font-size: 14px;';
+  });
+  function styleActive() {
+    document.querySelectorAll('.window-buttons button').forEach(btn => {
+      if (btn.classList.contains('active')) {
+        btn.style.background = '#3584e4';
+        btn.style.color = '#fff';
+        btn.style.borderColor = '#3584e4';
+      } else {
+        btn.style.background = 'transparent';
+        btn.style.color = 'inherit';
+        btn.style.borderColor = '#999';
+      }
+    });
+  }
+  new MutationObserver(styleActive).observe(document.querySelector('.window-buttons'), {
+    subtree: true, attributes: true, attributeFilter: ['class']
+  });
+
+  initCharts();
+  styleActive();
+</script>
+</body>
+</html>

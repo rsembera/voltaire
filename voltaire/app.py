@@ -1,12 +1,15 @@
 """Voltaire GTK4 application — main entry point."""
 
 import sys
+import json
+from pathlib import Path
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
+gi.require_version("WebKit", "6.0")
 
-from gi.repository import Gtk, Adw, GLib
+from gi.repository import Gtk, Adw, GLib, WebKit
 from voltaire.reader import read_battery
 from voltaire.database import get_connection, init_db
 
@@ -17,7 +20,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.set_title("Voltaire")
-        self.set_default_size(480, 640)
+        self.set_default_size(580, 640)
 
         self.conn = get_connection()
         init_db(self.conn)
@@ -42,6 +45,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
         # Build views
         self._build_dashboard()
+        self._build_history()
         self._build_health()
         self._build_processes()
 
@@ -116,6 +120,106 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self.threshold_suffix_label = Gtk.Label(label="—")
         self.threshold_row.add_suffix(self.threshold_suffix_label)
         stats_group.add(self.threshold_row)
+
+    def _build_history(self):
+        """Build the History view with Chart.js graphs in a WebKitWebView."""
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.stack.add_titled(page, "history", "History")
+        self.stack.get_page(page).set_icon_name("document-open-recent-symbolic")
+
+        self.history_window = "24h"
+
+        # WebKit view
+        self.webview = WebKit.WebView()
+        self.webview.set_vexpand(True)
+        self.webview.set_hexpand(True)
+        self.webview.get_settings().set_enable_javascript(True)
+
+        # Set transparent background so it blends with the GTK theme
+        from gi.repository import Gdk
+        transparent = Gdk.RGBA()
+        transparent.red = 0
+        transparent.green = 0
+        transparent.blue = 0
+        transparent.alpha = 0
+        self.webview.set_background_color(transparent)
+
+        # Message handler for window changes from JS
+        content_manager = self.webview.get_user_content_manager()
+        content_manager.register_script_message_handler("voltaire")
+        content_manager.connect("script-message-received::voltaire", self._on_history_window_change)
+
+        page.append(self.webview)
+
+        # Load the HTML file
+        html_path = Path(__file__).parent / "ui" / "history.html"
+        self.webview.load_uri(html_path.as_uri())
+
+        # Refresh data once the page loads
+        self.webview.connect("load-changed", self._on_webview_load_changed)
+
+    def _on_webview_load_changed(self, webview, event):
+        """Inject data once the page finishes loading."""
+        if event == WebKit.LoadEvent.FINISHED:
+            # Small delay to ensure Chart.js is fully initialized
+            GLib.timeout_add(500, self._refresh_history_data)
+            # Set up periodic refresh
+            GLib.timeout_add_seconds(60, self._refresh_history_data)
+
+    def _on_history_window_change(self, content_manager, js_result):
+        """Handle time window change from JavaScript."""
+        value = js_result.to_string()
+        if value in ("24h", "48h", "7d"):
+            self.history_window = value
+            self._refresh_history_data()
+
+    def _refresh_history_data(self):
+        """Query the database and push data to the Chart.js charts."""
+        if self.history_window == "24h":
+            interval = "-24 hours"
+        elif self.history_window == "48h":
+            interval = "-48 hours"
+        else:
+            interval = "-7 days"
+
+        rows = self.conn.execute(
+            """SELECT timestamp, capacity_pct, power_now_uw, status
+               FROM battery_log
+               WHERE timestamp > datetime('now', ?, 'localtime')
+               ORDER BY timestamp ASC""",
+            (interval,),
+        ).fetchall()
+
+        data = []
+        for row in rows:
+            # Format time label based on window
+            ts = row["timestamp"]
+            if self.history_window == "7d":
+                time_label = ts[5:16]  # "MM-DDThh:mm"
+            else:
+                time_label = ts[11:16]  # "hh:mm"
+
+            power_w = row["power_now_uw"] / 1_000_000 if row["power_now_uw"] else 0
+            data.append({
+                "time": time_label,
+                "capacity_pct": row["capacity_pct"],
+                "power_w": round(power_w, 1),
+                "charging": row["status"] == "Charging",
+            })
+
+        json_str = json.dumps(data)
+        # Escape for embedding in JS string
+        escaped = json_str.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
+        js = f"updateData('{escaped}')"
+
+        def on_js_done(webview, result, user_data):
+            try:
+                webview.evaluate_javascript_finish(result)
+            except Exception as e:
+                print(f"[voltaire] JS error: {e}")
+
+        self.webview.evaluate_javascript(js, len(js.encode()), None, None, None, on_js_done, None)
+        return True  # Keep timer running
 
     def _build_health(self):
         """Build the Health view with battery health stats."""
