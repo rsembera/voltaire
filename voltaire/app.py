@@ -17,7 +17,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.set_title("Voltaire")
-        self.set_default_size(480, 600)
+        self.set_default_size(480, 640)
 
         self.conn = get_connection()
         init_db(self.conn)
@@ -28,13 +28,14 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
         # Headerbar
         header = Adw.HeaderBar()
+        header.set_centering_policy(Adw.CenteringPolicy.STRICT)
         self.box.append(header)
 
         # View switcher in headerbar
         self.stack = Adw.ViewStack()
         switcher = Adw.ViewSwitcher()
         switcher.set_stack(self.stack)
-        switcher.set_policy(Adw.ViewSwitcherPolicy.WIDE)
+        switcher.set_policy(Adw.ViewSwitcherPolicy.NARROW)
         header.set_title_widget(switcher)
 
         self.box.append(self.stack)
@@ -42,10 +43,13 @@ class VoltaireWindow(Adw.ApplicationWindow):
         # Build views
         self._build_dashboard()
         self._build_health()
+        self._build_processes()
 
         # Start live updates
         self._update_dashboard()
         GLib.timeout_add_seconds(5, self._update_dashboard)
+        self._update_processes()
+        GLib.timeout_add_seconds(60, self._update_processes)
 
     def _build_dashboard(self):
         """Build the Dashboard view with live battery stats."""
@@ -117,7 +121,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         """Build the Health view with battery health stats."""
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.stack.add_titled(page, "health", "Health")
-        self.stack.get_page(page).set_icon_name("heart-filled-symbolic")
+        self.stack.get_page(page).set_icon_name("dialog-information-symbolic")
 
         clamp = Adw.Clamp()
         clamp.set_maximum_size(500)
@@ -172,6 +176,139 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self.voltage_suffix = Gtk.Label(label="—")
         self.voltage_row.add_suffix(self.voltage_suffix)
         health_group.add(self.voltage_row)
+
+    def _build_processes(self):
+        """Build the Processes view showing top battery consumers."""
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.stack.add_titled(page, "processes", "Processes")
+        self.stack.get_page(page).set_icon_name("system-run-symbolic")
+
+        # Time window selector (fixed at top)
+        top_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        top_box.set_margin_top(16)
+        top_box.set_margin_start(12)
+        top_box.set_margin_end(12)
+        page.append(top_box)
+
+        window_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        window_box.set_halign(Gtk.Align.CENTER)
+        top_box.append(window_box)
+
+        self.proc_time_window = "1h"
+        for label, value in [("1 Hour", "1h"), ("24 Hours", "24h")]:
+            btn = Gtk.ToggleButton(label=label)
+            btn.set_active(value == "1h")
+            btn.connect("toggled", self._on_proc_window_toggled, value)
+            window_box.append(btn)
+            if value == "1h":
+                self._proc_btn_1h = btn
+            else:
+                self._proc_btn_24h = btn
+
+        desc = Gtk.Label(label="Top processes by CPU time (proxy for battery impact)")
+        desc.add_css_class("dim-label")
+        desc.set_wrap(True)
+        top_box.append(desc)
+
+        # Scrollable process list
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        page.append(scroll)
+
+        clamp = Adw.Clamp()
+        clamp.set_maximum_size(500)
+        clamp.set_margin_top(8)
+        clamp.set_margin_bottom(24)
+        clamp.set_margin_start(12)
+        clamp.set_margin_end(12)
+        scroll.set_child(clamp)
+
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        clamp.set_child(inner)
+
+        self.proc_group = Adw.PreferencesGroup()
+        self.proc_group.set_title("Top Consumers")
+        inner.append(self.proc_group)
+
+        self.proc_rows = []
+
+    def _on_proc_window_toggled(self, button, value):
+        """Handle time window toggle."""
+        if not button.get_active():
+            return
+        self.proc_time_window = value
+        # Deactivate the other button
+        if value == "1h":
+            self._proc_btn_24h.set_active(False)
+        else:
+            self._proc_btn_1h.set_active(False)
+        self._update_processes()
+
+    def _update_processes(self):
+        """Refresh process list from database."""
+        # Clear existing rows
+        for row in self.proc_rows:
+            self.proc_group.remove(row)
+        self.proc_rows.clear()
+
+        # Query: get most recent process snapshot and calculate relative CPU
+        if self.proc_time_window == "1h":
+            interval = "-1 hour"
+        else:
+            interval = "-24 hours"
+
+        rows = self.conn.execute(
+            """SELECT name, SUM(cpu_time_ms) as total_cpu,
+                      COUNT(DISTINCT timestamp) as samples
+               FROM process_log
+               WHERE timestamp > datetime('now', ?, 'localtime')
+               GROUP BY name
+               ORDER BY total_cpu DESC
+               LIMIT 15""",
+            (interval,),
+        ).fetchall()
+
+        if not rows:
+            row = Adw.ActionRow()
+            row.set_title("No data yet")
+            row.set_subtitle("Waiting for process snapshots to accumulate")
+            self.proc_group.add(row)
+            self.proc_rows.append(row)
+            return True
+
+        # Find the maximum for relative bar sizing
+        max_cpu = rows[0]["total_cpu"] if rows else 1
+
+        for proc_row in rows:
+            name = proc_row["name"]
+            total_ms = proc_row["total_cpu"]
+
+            # Format time nicely
+            if total_ms >= 3_600_000:
+                time_str = f"{total_ms / 3_600_000:.1f}h"
+            elif total_ms >= 60_000:
+                time_str = f"{total_ms / 60_000:.1f}m"
+            else:
+                time_str = f"{total_ms / 1000:.1f}s"
+
+            row = Adw.ActionRow()
+            row.set_title(name)
+            row.set_subtitle(f"CPU: {time_str}")
+
+            # Relative bar using a Gtk.LevelBar
+            bar = Gtk.LevelBar()
+            bar.set_min_value(0)
+            bar.set_max_value(max_cpu)
+            bar.set_value(total_ms)
+            bar.set_size_request(120, -1)
+            bar.set_valign(Gtk.Align.CENTER)
+            row.add_suffix(bar)
+
+            self.proc_group.add(row)
+            self.proc_rows.append(row)
+
+        return True
 
     def _update_dashboard(self):
         """Refresh all live data from /sys."""
