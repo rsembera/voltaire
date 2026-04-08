@@ -1,0 +1,57 @@
+"""Database schema and connection management for Voltaire."""
+
+import sqlite3
+import os
+from pathlib import Path
+
+
+def get_db_path():
+    """Return path to Voltaire's SQLite database, following XDG conventions."""
+    data_dir = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "voltaire"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    return data_dir / "voltaire.db"
+
+
+def get_connection(db_path=None):
+    """Return a connection to the Voltaire database."""
+    if db_path is None:
+        db_path = get_db_path()
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+def init_db(conn):
+    """Create all tables if they don't exist."""
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS battery_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now', 'localtime')),
+            capacity_pct INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            energy_now_uwh INTEGER,
+            energy_full_uwh INTEGER,
+            energy_full_design_uwh INTEGER,
+            power_now_uw INTEGER,
+            voltage_now_uv INTEGER,
+            cycle_count INTEGER,
+            charge_start_threshold INTEGER,
+            charge_end_threshold INTEGER
+        );
+
+        CREATE TABLE IF NOT EXISTS process_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now', 'localtime')),
+            pid INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            cpu_time_ms INTEGER NOT NULL,
+            cpu_pct REAL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_battery_log_timestamp
+            ON battery_log(timestamp);
+
+        CREATE INDEX IF NOT EXISTS idx_process_log_timestamp
+            ON process_log(timestamp);
+    """)
+    conn.commit()

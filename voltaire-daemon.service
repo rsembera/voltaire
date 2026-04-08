@@ -1,0 +1,14 @@
+[Unit]
+Description=Voltaire battery monitoring daemon
+Documentation=https://github.com/sembeara/voltaire
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -m voltaire.daemon
+WorkingDirectory=/home/rick/Applications/voltaire
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
