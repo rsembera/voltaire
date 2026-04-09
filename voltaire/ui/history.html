@@ -40,9 +40,20 @@
     powLine: '#e66100', powFill: 'rgba(230,97,0,0.15)',
   };
 
-  function dark() { return window.matchMedia('(prefers-color-scheme: dark)').matches; }
-  function txtColor() { return dark() ? '#ddd' : '#333'; }
-  function gridColor() { return dark() ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)'; }
+  let forceDark = false;
+  function dark() { return forceDark || window.matchMedia('(prefers-color-scheme: dark)').matches; }
+  function txtColor() { return dark() ? '#ccc' : '#555'; }
+  function gridColor() { return dark() ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.1)'; }
+  function setDarkMode(isDark) {
+    forceDark = isDark;
+    document.body.style.color = isDark ? '#eee' : '#333';
+    // Reinit charts with correct colours
+    if (levelChart) levelChart.destroy();
+    if (powerChart) powerChart.destroy();
+    initCharts();
+    if (allData.length) renderCharts();
+  }
+
   function getTimeUnit() {
     // Use 'day' only if data spans more than 2 days, otherwise 'hour'
     if (currentWindow === '7d' && allData.length >= 2) {

@@ -162,6 +162,11 @@ class VoltaireWindow(Adw.ApplicationWindow):
     def _on_webview_load_changed(self, webview, event):
         """Inject data once the page finishes loading."""
         if event == WebKit.LoadEvent.FINISHED:
+            # Detect dark mode from GTK and tell JavaScript
+            style_manager = Adw.StyleManager.get_default()
+            is_dark = style_manager.get_dark()
+            js_dark = f"setDarkMode({str(is_dark).lower()})"
+            self.webview.evaluate_javascript(js_dark, len(js_dark.encode()), None, None, None, None, None)
             # Small delay to ensure Chart.js is fully initialized
             GLib.timeout_add(500, self._refresh_history_data)
             # Set up periodic refresh
@@ -182,11 +187,16 @@ class VoltaireWindow(Adw.ApplicationWindow):
         """Query the database and push data to the Chart.js charts."""
         # Always fetch 7 days — JS handles time window filtering
         rows = self.conn.execute(
-            """SELECT timestamp, capacity_pct, power_now_uw, status
+            """SELECT timestamp, capacity_pct, power_now_uw, status, ac_online
                FROM battery_log
                WHERE timestamp > datetime('now', '-7 days', 'localtime')
                ORDER BY timestamp ASC""",
         ).fetchall()
+
+        # Get charge threshold for inference
+        from voltaire.reader import read_battery
+        bat = read_battery()
+        charge_end = bat.get("charge_end_threshold") or 100
 
         data = []
         prev_ts = None
@@ -203,9 +213,15 @@ class VoltaireWindow(Adw.ApplicationWindow):
                     if gap > 150:
                         prev_was_charging = data[-1]["charging"] if data else False
                         prev_cap = data[-1]["capacity_pct"] if data else 0
-                        # Infer charging if battery level rose across the gap
-                        charged_during_gap = row["capacity_pct"] > prev_cap + 2 if prev_cap else False
-                        was_charging = prev_was_charging or charged_during_gap
+                        resume_cap = row["capacity_pct"]
+                        # Infer charging across gap if:
+                        # 1. Last data point before gap had AC plugged in, OR
+                        # 2. Battery level rose across the gap, OR
+                        # 3. Battery stayed near the charge threshold ceiling
+                        level_rose = resume_cap > prev_cap + 2 if prev_cap else False
+                        near_threshold = resume_cap >= charge_end - 3 and gap > 3600
+                        charged_during_gap = prev_was_charging or level_rose or near_threshold
+                        was_charging = charged_during_gap
                         # Insert null power at the old timestamp to break power line
                         data.append({
                             "time": prev_ts,
@@ -225,11 +241,14 @@ class VoltaireWindow(Adw.ApplicationWindow):
                     pass
 
             prev_ts = ts
+            # Use ac_online if available (direct hardware indicator), otherwise fall back to status
+            ac = row["ac_online"]
+            is_charging = ac == 1 if ac is not None else row["status"] == "Charging"
             data.append({
                 "time": ts,
                 "capacity_pct": row["capacity_pct"],
                 "power_w": round(power_w, 1),
-                "charging": row["status"] == "Charging",
+                "charging": is_charging,
             })
 
         json_str = json.dumps(data)

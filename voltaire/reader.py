@@ -35,6 +35,7 @@ def read_battery():
         "cycle_count": _read_int(BAT_PATH / "cycle_count"),
         "charge_start_threshold": _read_int(BAT_PATH / "charge_control_start_threshold"),
         "charge_end_threshold": _read_int(BAT_PATH / "charge_control_end_threshold"),
+        "ac_online": _read_int(Path("/sys/class/power_supply/AC/online")),
     }
 
 

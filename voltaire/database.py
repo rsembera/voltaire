@@ -36,7 +36,8 @@ def init_db(conn):
             voltage_now_uv INTEGER,
             cycle_count INTEGER,
             charge_start_threshold INTEGER,
-            charge_end_threshold INTEGER
+            charge_end_threshold INTEGER,
+            ac_online INTEGER
         );
 
         CREATE TABLE IF NOT EXISTS process_log (
@@ -55,3 +56,10 @@ def init_db(conn):
             ON process_log(timestamp);
     """)
     conn.commit()
+
+    # Migrations — add columns that may not exist yet
+    try:
+        conn.execute("ALTER TABLE battery_log ADD COLUMN ac_online INTEGER")
+        conn.commit()
+    except Exception:
+        pass  # Column already exists

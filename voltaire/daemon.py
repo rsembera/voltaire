@@ -38,8 +38,8 @@ def collect_once(conn):
             """INSERT INTO battery_log
                (capacity_pct, status, energy_now_uwh, energy_full_uwh,
                 energy_full_design_uwh, power_now_uw, voltage_now_uv,
-                cycle_count, charge_start_threshold, charge_end_threshold)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                cycle_count, charge_start_threshold, charge_end_threshold, ac_online)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 bat["capacity_pct"],
                 bat["status"],
@@ -51,6 +51,7 @@ def collect_once(conn):
                 bat["cycle_count"],
                 bat["charge_start_threshold"],
                 bat["charge_end_threshold"],
+                bat["ac_online"],
             ),
         )
 
