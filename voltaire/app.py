@@ -580,29 +580,29 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
         now_str = "datetime('now', 'localtime')"
 
-        # Current rate: compare battery level 10 minutes ago to now
-        recent = self.conn.execute(
-            f"""SELECT capacity_pct, timestamp FROM battery_log
-                WHERE timestamp > datetime('now', '-12 minutes', 'localtime')
-                  AND ac_online = 0
-                ORDER BY timestamp ASC LIMIT 1""",
-        ).fetchone()
-        latest = self.conn.execute(
+        # Current rate: awake drain over last 10 minutes
+        recent_rows = self.conn.execute(
             """SELECT capacity_pct, timestamp FROM battery_log
-               ORDER BY id DESC LIMIT 1""",
-        ).fetchone()
+                WHERE timestamp > datetime('now', '-12 minutes', 'localtime')
+                  AND ac_online != 1 AND status = 'Discharging'
+                ORDER BY timestamp ASC""",
+        ).fetchall()
 
-        if recent and latest and recent["timestamp"] != latest["timestamp"]:
-            t1 = datetime.fromisoformat(recent["timestamp"])
-            t2 = datetime.fromisoformat(latest["timestamp"])
-            hours = (t2 - t1).total_seconds() / 3600
-            if hours > 0.05:  # At least 3 minutes of data
-                drain = recent["capacity_pct"] - latest["capacity_pct"]
-                rate = drain / hours
-                if rate > 0:
-                    self.drain_current_suffix.set_label(f"{rate:.1f}%/hr")
-                else:
-                    self.drain_current_suffix.set_label("0%/hr")
+        if len(recent_rows) >= 2:
+            awake_seconds = 0
+            for i in range(1, len(recent_rows)):
+                t1 = datetime.fromisoformat(recent_rows[i-1]["timestamp"])
+                t2 = datetime.fromisoformat(recent_rows[i]["timestamp"])
+                gap = (t2 - t1).total_seconds()
+                if gap < 150:
+                    awake_seconds += gap
+            awake_hours = awake_seconds / 3600
+            drain = recent_rows[0]["capacity_pct"] - recent_rows[-1]["capacity_pct"]
+            if awake_hours > 0.05 and drain > 0:
+                rate = drain / awake_hours
+                self.drain_current_suffix.set_label(f"{rate:.1f}%/hr")
+            elif awake_hours > 0.05:
+                self.drain_current_suffix.set_label("0%/hr")
             else:
                 self.drain_current_suffix.set_label("Calculating...")
         else:
