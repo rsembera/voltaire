@@ -608,21 +608,38 @@ class VoltaireWindow(Adw.ApplicationWindow):
         else:
             self.drain_current_suffix.set_label("Calculating...")
 
-        # Session rate: find when we last went off charger and calculate since then
+        # Session rate: calculate using only awake-on-battery time since last charge
         last_charged = self.conn.execute(
-            """SELECT timestamp, capacity_pct FROM battery_log
+            """SELECT timestamp FROM battery_log
                WHERE (ac_online = 1 OR status = 'Charging')
                ORDER BY id DESC LIMIT 1""",
         ).fetchone()
 
         if last_charged and latest:
-            t1 = datetime.fromisoformat(last_charged["timestamp"])
-            t2 = datetime.fromisoformat(latest["timestamp"])
-            hours = (t2 - t1).total_seconds() / 3600
-            if hours > 0.05:
-                drain = last_charged["capacity_pct"] - latest["capacity_pct"]
-                rate = drain / hours if drain > 0 else 0
-                self.drain_session_suffix.set_label(f"{rate:.1f}%/hr")
+            # Get all on-battery data points since last charge
+            session_rows = self.conn.execute(
+                """SELECT timestamp, capacity_pct FROM battery_log
+                   WHERE timestamp > ? AND ac_online != 1 AND status = 'Discharging'
+                   ORDER BY timestamp ASC""",
+                (last_charged["timestamp"],),
+            ).fetchall()
+
+            if len(session_rows) >= 2:
+                # Sum only awake intervals (gaps < 2.5 min between consecutive points)
+                awake_seconds = 0
+                for i in range(1, len(session_rows)):
+                    t1 = datetime.fromisoformat(session_rows[i-1]["timestamp"])
+                    t2 = datetime.fromisoformat(session_rows[i]["timestamp"])
+                    gap = (t2 - t1).total_seconds()
+                    if gap < 150:  # Only count intervals where daemon was awake
+                        awake_seconds += gap
+                awake_hours = awake_seconds / 3600
+                drain = session_rows[0]["capacity_pct"] - session_rows[-1]["capacity_pct"]
+                if awake_hours > 0.05 and drain > 0:
+                    rate = drain / awake_hours
+                    self.drain_session_suffix.set_label(f"{rate:.1f}%/hr")
+                else:
+                    self.drain_session_suffix.set_label("Calculating...")
             else:
                 self.drain_session_suffix.set_label("Calculating...")
         else:
