@@ -2,8 +2,41 @@
 
 from pathlib import Path
 
+POWER_SUPPLY_PATH = Path("/sys/class/power_supply")
 
-BAT_PATH = Path("/sys/class/power_supply/BAT0")
+
+def _find_battery():
+    """Auto-detect the battery path under /sys/class/power_supply/."""
+    if not POWER_SUPPLY_PATH.exists():
+        return None
+    for candidate in sorted(POWER_SUPPLY_PATH.iterdir()):
+        type_file = candidate / "type"
+        if type_file.exists():
+            try:
+                if type_file.read_text().strip() == "Battery":
+                    return candidate
+            except (PermissionError, OSError):
+                continue
+    return None
+
+
+def _find_ac_adapter():
+    """Auto-detect the AC adapter path under /sys/class/power_supply/."""
+    if not POWER_SUPPLY_PATH.exists():
+        return None
+    for candidate in sorted(POWER_SUPPLY_PATH.iterdir()):
+        type_file = candidate / "type"
+        if type_file.exists():
+            try:
+                if type_file.read_text().strip() == "Mains":
+                    return candidate
+            except (PermissionError, OSError):
+                continue
+    return None
+
+
+BAT_PATH = _find_battery()
+AC_PATH = _find_ac_adapter()
 
 
 def _read_int(filepath):
@@ -24,6 +57,12 @@ def _read_str(filepath):
 
 def read_battery():
     """Read current battery state. Returns a dict of values."""
+    if BAT_PATH is None:
+        return {k: None for k in [
+            "capacity_pct", "status", "energy_now_uwh", "energy_full_uwh",
+            "energy_full_design_uwh", "power_now_uw", "voltage_now_uv",
+            "cycle_count", "charge_start_threshold", "charge_end_threshold", "ac_online",
+        ]}
     return {
         "capacity_pct": _read_int(BAT_PATH / "capacity"),
         "status": _read_str(BAT_PATH / "status"),
@@ -35,7 +74,7 @@ def read_battery():
         "cycle_count": _read_int(BAT_PATH / "cycle_count"),
         "charge_start_threshold": _read_int(BAT_PATH / "charge_control_start_threshold"),
         "charge_end_threshold": _read_int(BAT_PATH / "charge_control_end_threshold"),
-        "ac_online": _read_int(Path("/sys/class/power_supply/AC/online")),
+        "ac_online": _read_int(AC_PATH / "online") if AC_PATH else None,
     }
 
 

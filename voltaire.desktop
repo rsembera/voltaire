@@ -1,10 +1,11 @@
 [Desktop Entry]
 Name=Voltaire
 Comment=Lightweight battery hub for Linux
-Exec=bash -c "cd /home/rick/Applications/voltaire && python3 -m voltaire.app"
-Path=/home/rick/Applications/voltaire
+Exec=%VOLTAIRE_DIR%/voltaire.sh
 Icon=voltaire
 Terminal=false
 Type=Application
-Categories=Utility;System;Monitor;
+StartupNotify=true
+StartupWMClass=ca.lightinextension.voltaire
+Categories=Utility;
 Keywords=battery;power;monitor;health;

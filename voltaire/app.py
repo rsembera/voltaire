@@ -45,7 +45,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self.box.append(self.stack)
 
         # Check if battery exists
-        if not BAT_PATH.exists():
+        if BAT_PATH is None:
             self._build_no_battery()
             return
 
@@ -76,7 +76,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         label.add_css_class("title-1")
         page.append(label)
 
-        desc = Gtk.Label(label="Voltaire requires a battery at /sys/class/power_supply/BAT0.\nThis system doesn't appear to have one.")
+        desc = Gtk.Label(label="Voltaire could not find a battery.\nNo Battery-type device found in /sys/class/power_supply/.")
         desc.add_css_class("dim-label")
         desc.set_justify(Gtk.Justification.CENTER)
         page.append(desc)
