@@ -11,7 +11,7 @@ gi.require_version("Adw", "1")
 gi.require_version("WebKit", "6.0")
 
 from gi.repository import Gtk, Adw, GLib, WebKit
-from voltaire.reader import read_battery
+from voltaire.reader import read_battery, BAT_PATH
 from voltaire.database import get_connection, init_db
 
 
@@ -44,6 +44,11 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
         self.box.append(self.stack)
 
+        # Check if battery exists
+        if not BAT_PATH.exists():
+            self._build_no_battery()
+            return
+
         # Build views
         self._build_dashboard()
         self._build_history()
@@ -56,11 +61,37 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self._update_processes()
         GLib.timeout_add_seconds(60, self._update_processes)
 
+    def _build_no_battery(self):
+        """Show a friendly message when no battery is detected."""
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        page.set_valign(Gtk.Align.CENTER)
+        page.set_halign(Gtk.Align.CENTER)
+        self.stack.add_titled(page, "nobattery", "No Battery")
+
+        icon = Gtk.Image.new_from_icon_name("battery-missing-symbolic")
+        icon.set_pixel_size(64)
+        page.append(icon)
+
+        label = Gtk.Label(label="No Battery Detected")
+        label.add_css_class("title-1")
+        page.append(label)
+
+        desc = Gtk.Label(label="Voltaire requires a battery at /sys/class/power_supply/BAT0.\nThis system doesn't appear to have one.")
+        desc.add_css_class("dim-label")
+        desc.set_justify(Gtk.Justification.CENTER)
+        page.append(desc)
+
     def _build_dashboard(self):
         """Build the Dashboard view with live battery stats."""
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.stack.add_titled(page, "dashboard", "Dashboard")
         self.stack.get_page(page).set_icon_name("battery-good-symbolic")
+
+        # Scrollable dashboard
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        page.append(scroll)
 
         # Clamp for comfortable width
         clamp = Adw.Clamp()
@@ -69,7 +100,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         clamp.set_margin_bottom(24)
         clamp.set_margin_start(12)
         clamp.set_margin_end(12)
-        page.append(clamp)
+        scroll.set_child(clamp)
 
         inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         clamp.set_child(inner)

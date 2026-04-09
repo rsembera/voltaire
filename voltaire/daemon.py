@@ -75,6 +75,15 @@ def main():
     conn = get_connection()
     init_db(conn)
 
+    # Prune old data on startup
+    try:
+        conn.execute("DELETE FROM battery_log WHERE timestamp < datetime('now', '-30 days', 'localtime')")
+        conn.execute("DELETE FROM process_log WHERE timestamp < datetime('now', '-30 days', 'localtime')")
+        conn.commit()
+        log.info("Pruned entries older than 30 days")
+    except Exception:
+        log.exception("Error pruning old data")
+
     log.info("Voltaire daemon started (interval: %ds)", INTERVAL_SECONDS)
 
     while running:

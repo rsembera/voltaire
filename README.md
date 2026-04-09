@@ -12,9 +12,11 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 - Health view with capacity, cycles, voltage
 - Processes view with top CPU consumers and level bars (1h/24h toggle)
 - Data collection daemon (systemd user service, 60s intervals, AC adapter detection)
+- Auto-prune data older than 30 days
+- Graceful "no battery" message on desktops
 - Live dark/light mode switching for Chart.js graphs
 - Custom app icon, GNOME desktop integration
-- Launched from GNOME app list or `voltaire.sh`
+- Launched from GNOME app list, `voltaire.sh`, or `voltaire` command
 
 ## Philosophy
 
@@ -121,13 +123,6 @@ python3 -m voltaire.app
 ```
 
 ## Roadmap
-
-### v1.0 — Essential
-
-- **Data retention policy** — auto-prune entries older than 30 days
-- **No-battery graceful handling** — friendly message on desktops without `/sys/class/power_supply/BAT0`
-- **Dashboard scrolling** — scroll support for smaller windows
-- **CLI entry point** — clean `voltaire` command via alias or console_scripts
 
 ### v1.1 — Nice to Have
 
