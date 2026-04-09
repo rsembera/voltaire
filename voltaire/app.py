@@ -505,3 +505,7 @@ class VoltaireApp(Adw.Application):
 def main():
     app = VoltaireApp()
     app.run(sys.argv)
+
+
+if __name__ == "__main__":
+    main()
