@@ -47,6 +47,13 @@
   function setDarkMode(isDark) {
     forceDark = isDark;
     document.body.style.color = isDark ? '#eee' : '#333';
+    document.querySelectorAll('h3').forEach(h => h.style.color = isDark ? '#eee' : '#333');
+    document.querySelectorAll('.window-buttons button').forEach(btn => {
+      if (!btn.classList.contains('active')) {
+        btn.style.color = isDark ? '#eee' : 'inherit';
+        btn.style.borderColor = isDark ? '#666' : '#999';
+      }
+    });
     // Reinit charts with correct colours
     if (levelChart) levelChart.destroy();
     if (powerChart) powerChart.destroy();

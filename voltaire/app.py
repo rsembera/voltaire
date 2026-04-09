@@ -164,13 +164,23 @@ class VoltaireWindow(Adw.ApplicationWindow):
         if event == WebKit.LoadEvent.FINISHED:
             # Detect dark mode from GTK and tell JavaScript
             style_manager = Adw.StyleManager.get_default()
-            is_dark = style_manager.get_dark()
-            js_dark = f"setDarkMode({str(is_dark).lower()})"
-            self.webview.evaluate_javascript(js_dark, len(js_dark.encode()), None, None, None, None, None)
+            self._push_dark_mode(style_manager)
+            # Monitor theme changes
+            style_manager.connect("notify::dark", self._on_theme_changed)
             # Small delay to ensure Chart.js is fully initialized
             GLib.timeout_add(500, self._refresh_history_data)
             # Set up periodic refresh
             GLib.timeout_add_seconds(60, self._refresh_history_data)
+
+    def _on_theme_changed(self, style_manager, pspec):
+        """Re-push dark mode flag when system theme changes."""
+        self._push_dark_mode(style_manager)
+
+    def _push_dark_mode(self, style_manager):
+        """Tell JavaScript whether we're in dark mode."""
+        is_dark = style_manager.get_dark()
+        js_dark = f"setDarkMode({str(is_dark).lower()})"
+        self.webview.evaluate_javascript(js_dark, len(js_dark.encode()), None, None, None, None, None)
 
     def _on_history_window_change(self, content_manager, js_message):
         """Handle time window change from JavaScript."""
