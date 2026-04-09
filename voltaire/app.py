@@ -578,35 +578,18 @@ class VoltaireWindow(Adw.ApplicationWindow):
             self.drain_session_suffix.set_label("— (charging)")
             return
 
-        now_str = "datetime('now', 'localtime')"
-
-        # Current rate: awake drain over last 10 minutes
-        recent_rows = self.conn.execute(
-            """SELECT capacity_pct, timestamp FROM battery_log
-                WHERE timestamp > datetime('now', '-12 minutes', 'localtime')
-                  AND ac_online != 1 AND status = 'Discharging'
-                ORDER BY timestamp ASC""",
-        ).fetchall()
-
-        if len(recent_rows) >= 2:
-            awake_seconds = 0
-            for i in range(1, len(recent_rows)):
-                t1 = datetime.fromisoformat(recent_rows[i-1]["timestamp"])
-                t2 = datetime.fromisoformat(recent_rows[i]["timestamp"])
-                gap = (t2 - t1).total_seconds()
-                if gap < 150:
-                    awake_seconds += gap
-            awake_hours = awake_seconds / 3600
-            drain = recent_rows[0]["capacity_pct"] - recent_rows[-1]["capacity_pct"]
-            if awake_hours > 0.05 and drain > 0:
-                rate = drain / awake_hours
-                self.drain_current_suffix.set_label(f"{rate:.1f}%/hr")
-            elif awake_hours > 0.05:
-                self.drain_current_suffix.set_label("0%/hr")
-            else:
-                self.drain_current_suffix.set_label("Calculating...")
+        # Current rate: use instantaneous power draw and battery capacity
+        # This gives a responsive, real-time reading
+        from voltaire.reader import read_battery
+        bat = read_battery()
+        if bat["power_now_uw"] and bat["energy_full_uwh"] and bat["energy_full_uwh"] > 0:
+            power_w = bat["power_now_uw"] / 1_000_000
+            energy_full_wh = bat["energy_full_uwh"] / 1_000_000
+            current_rate = (power_w / energy_full_wh) * 100
+            self.drain_current_suffix.set_label(f"{current_rate:.1f}%/hr")
+            self.drain_current_row.set_subtitle("Based on current power draw")
         else:
-            self.drain_current_suffix.set_label("Calculating...")
+            self.drain_current_suffix.set_label("—")
 
         # Session rate: calculate using only awake-on-battery time since last charge
         last_charged = self.conn.execute(
