@@ -201,19 +201,30 @@ class VoltaireWindow(Adw.ApplicationWindow):
             power_w = row["power_now_uw"] / 1_000_000 if row["power_now_uw"] else 0
             ts = row["timestamp"]
 
-            # Detect gaps > 2.5 minutes and insert null power to break that line
+            # Detect gaps > 2.5 minutes and handle suspend periods
             if prev_ts:
                 try:
                     t1 = datetime.fromisoformat(prev_ts)
                     t2 = datetime.fromisoformat(ts)
                     gap = (t2 - t1).total_seconds()
                     if gap > 150:
+                        prev_was_charging = data[-1]["charging"] if data else False
+                        # Insert null power at the old timestamp to break power line
                         data.append({
                             "time": prev_ts,
                             "capacity_pct": data[-1]["capacity_pct"] if data else None,
                             "power_w": None,
-                            "charging": False,
+                            "charging": prev_was_charging,
                         })
+                        # If charging before suspend, insert synthetic point at resume
+                        # to show charging continued through suspend
+                        if prev_was_charging:
+                            data.append({
+                                "time": ts,
+                                "capacity_pct": row["capacity_pct"],
+                                "power_w": None,
+                                "charging": True,
+                            })
                 except ValueError:
                     pass
 

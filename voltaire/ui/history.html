@@ -6,12 +6,7 @@
 <script src="chartjs-adapter-date-fns.min.js"></script>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    font-family: system-ui, -apple-system, sans-serif;
-    background: transparent;
-    padding: 16px;
-    color: #333;
-  }
+  body { font-family: system-ui, -apple-system, sans-serif; background: transparent; padding: 16px; color: #333; }
   @media (prefers-color-scheme: dark) { body { color: #eee; } }
   .chart-container { position: relative; width: 100%; height: 280px; margin-bottom: 24px; }
   .window-buttons { display: flex; justify-content: center; gap: 8px; margin-bottom: 16px; }
@@ -34,78 +29,57 @@
 <script>
   let levelChart, powerChart;
   let currentWindow = '24h';
-  let chargingRanges = [];
+  // Parallel array: true/false for each level data point
+  let isCharging = [];
 
-  function getColors() {
-    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    return {
-      text: dark ? '#ddd' : '#333',
-      grid: dark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)',
-      line: '#3584e4',
-      fill: dark ? 'rgba(53,132,228,0.2)' : 'rgba(53,132,228,0.15)',
-      chargingBg: dark ? 'rgba(46,194,126,0.30)' : 'rgba(46,194,126,0.25)',
-      powerLine: '#e66100',
-      powerFill: dark ? 'rgba(230,97,0,0.2)' : 'rgba(230,97,0,0.15)',
-    };
-  }
-  function getTimeUnit() { return currentWindow === '7d' ? 'day' : 'hour'; }
-
-  // Plugin: draw green background bands for charging periods
-  const chargingBgPlugin = {
-    id: 'chargingBg',
-    beforeDraw(chart) {
-      if (!chargingRanges.length) return;
-      const { ctx, chartArea, scales: { x } } = chart;
-      if (!chartArea) return;
-      const bgColor = getColors().chargingBg;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(chartArea.left, chartArea.top, chartArea.right - chartArea.left, chartArea.bottom - chartArea.top);
-      ctx.clip();
-      for (const range of chargingRanges) {
-        const x1 = x.getPixelForValue(range.start);
-        const x2 = x.getPixelForValue(range.end);
-        ctx.fillStyle = bgColor;
-        ctx.fillRect(x1, chartArea.top, x2 - x1, chartArea.bottom - chartArea.top);
-      }
-      ctx.restore();
-    }
+  const COLORS = {
+    battLine: '#3584e4', battFill: 'rgba(53,132,228,0.15)',
+    chrgLine: '#2ec27e', chrgFill: 'rgba(46,194,126,0.15)',
+    powLine: '#e66100', powFill: 'rgba(230,97,0,0.15)',
   };
 
+  function dark() { return window.matchMedia('(prefers-color-scheme: dark)').matches; }
+  function txtColor() { return dark() ? '#ddd' : '#333'; }
+  function gridColor() { return dark() ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)'; }
+  function getTimeUnit() { return currentWindow === '7d' ? 'day' : 'hour'; }
+
+  function segLine(ctx) { return isCharging[ctx.p1DataIndex] ? COLORS.chrgLine : COLORS.battLine; }
+  function segFill(ctx) { return isCharging[ctx.p1DataIndex] ? COLORS.chrgFill : COLORS.battFill; }
+
   function initCharts() {
-    const c = getColors();
-    const xScale = {
+    const tc = txtColor(), gc = gridColor();
+    const xOpts = {
       type: 'time',
       time: { unit: getTimeUnit(), displayFormats: { hour: 'HH:mm', day: 'MMM d' } },
-      ticks: { color: c.text, maxTicksLimit: 8, maxRotation: 0 },
-      grid: { color: c.grid },
+      ticks: { color: tc, maxTicksLimit: 8, maxRotation: 0 }, grid: { color: gc },
     };
-    const dsBase = { tension: 0.3, pointRadius: 0, pointHitRadius: 10, borderWidth: 2 };
 
     levelChart = new Chart(document.getElementById('levelChart').getContext('2d'), {
       type: 'line',
-      plugins: [chargingBgPlugin],
       data: { datasets: [{
-        ...dsBase, label: 'Battery %', data: [],
-        borderColor: c.line, backgroundColor: c.fill, fill: true, spanGaps: true,
+        data: [],
+        segment: { borderColor: segLine, backgroundColor: segFill },
+        borderColor: COLORS.battLine, backgroundColor: COLORS.battFill,
+        fill: true, tension: 0.3, pointRadius: 0, pointHitRadius: 10, borderWidth: 2, spanGaps: true,
       }]},
       options: {
         responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
         plugins: { legend: { display: false } },
-        scales: { x: {...xScale}, y: { min: 0, max: 100, ticks: { color: c.text }, grid: { color: c.grid } } }
+        scales: { x: { ...xOpts }, y: { min: 0, max: 100, ticks: { color: tc }, grid: { color: gc } } }
       }
     });
 
     powerChart = new Chart(document.getElementById('powerChart').getContext('2d'), {
       type: 'line',
       data: { datasets: [{
-        ...dsBase, label: 'Power (W)', data: [],
-        borderColor: c.powerLine, backgroundColor: c.powerFill, fill: true, spanGaps: false,
+        data: [],
+        borderColor: COLORS.powLine, backgroundColor: COLORS.powFill,
+        fill: true, tension: 0.3, pointRadius: 0, pointHitRadius: 10, borderWidth: 2, spanGaps: false,
       }]},
       options: {
         responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
         plugins: { legend: { display: false } },
-        scales: { x: {...xScale}, y: { min: 0, ticks: { color: c.text }, grid: { color: c.grid } } }
+        scales: { x: { ...xOpts }, y: { min: 0, ticks: { color: txtColor() }, grid: { color: gridColor() } } }
       }
     });
   }
@@ -113,31 +87,22 @@
   function updateData(jsonStr) {
     const data = JSON.parse(jsonStr);
 
-    // Build charging time ranges
-    chargingRanges = [];
-    let rangeStart = null;
-    for (let i = 0; i < data.length; i++) {
-      const d = data[i];
-      if (d.charging && !rangeStart) {
-        rangeStart = new Date(d.time);
-      } else if (!d.charging && rangeStart) {
-        chargingRanges.push({ start: rangeStart, end: new Date(data[i-1].time) });
-        rangeStart = null;
+    // Level: skip null capacity points, build parallel charging array
+    const levelData = [];
+    isCharging = [];
+    for (const d of data) {
+      if (d.capacity_pct !== null) {
+        levelData.push({ x: new Date(d.time), y: d.capacity_pct });
+        isCharging.push(!!d.charging);
       }
     }
-    if (rangeStart) {
-      chargingRanges.push({ start: rangeStart, end: new Date(data[data.length-1].time) });
-    }
 
-    // Level chart: all real data points (skip nulls)
-    const levelData = data.filter(d => d.capacity_pct !== null).map(d => ({ x: new Date(d.time), y: d.capacity_pct }));
-    // Power chart: include nulls for gap breaks
+    // Power: keep nulls for gap breaks
     const powerData = data.map(d => ({ x: new Date(d.time), y: d.power_w }));
 
     levelChart.data.datasets[0].data = levelData;
     levelChart.options.scales.x.time.unit = getTimeUnit();
     levelChart.update();
-
     powerChart.data.datasets[0].data = powerData;
     powerChart.options.scales.x.time.unit = getTimeUnit();
     powerChart.update();
@@ -147,19 +112,16 @@
     currentWindow = w;
     document.querySelectorAll('.window-buttons button').forEach(b => b.classList.remove('active'));
     document.getElementById('btn-' + w).classList.add('active');
-    try { window.webkit.messageHandlers.voltaire.postMessage(w); } catch(e) { console.log(e); }
+    try { window.webkit.messageHandlers.voltaire.postMessage(w); } catch(e) { console.error('postMessage failed', e); }
   }
-
   document.querySelectorAll('.window-buttons button').forEach(btn => {
     btn.style.cssText = 'padding: 6px 16px; border: 1px solid #999; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font-size: 14px;';
   });
   function styleActive() {
     document.querySelectorAll('.window-buttons button').forEach(btn => {
-      if (btn.classList.contains('active')) {
-        btn.style.background = '#3584e4'; btn.style.color = '#fff'; btn.style.borderColor = '#3584e4';
-      } else {
-        btn.style.background = 'transparent'; btn.style.color = 'inherit'; btn.style.borderColor = '#999';
-      }
+      btn.style.background = btn.classList.contains('active') ? '#3584e4' : 'transparent';
+      btn.style.color = btn.classList.contains('active') ? '#fff' : 'inherit';
+      btn.style.borderColor = btn.classList.contains('active') ? '#3584e4' : '#999';
     });
   }
   new MutationObserver(styleActive).observe(document.querySelector('.window-buttons'), {
