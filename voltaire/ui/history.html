@@ -44,8 +44,13 @@
   function txtColor() { return dark() ? '#ddd' : '#333'; }
   function gridColor() { return dark() ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)'; }
   function getTimeUnit() {
-    if (currentWindow === '7d') return 'day';
-    if (currentWindow === '48h') return 'hour';
+    // Use 'day' only if data spans more than 2 days, otherwise 'hour'
+    if (currentWindow === '7d' && allData.length >= 2) {
+      const first = new Date(allData[0].time);
+      const last = new Date(allData[allData.length - 1].time);
+      const spanHours = (last - first) / (1000 * 60 * 60);
+      if (spanHours > 48) return 'day';
+    }
     return 'hour';
   }
 
