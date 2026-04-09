@@ -101,7 +101,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         # Time remaining row
         self.time_row = Adw.ActionRow()
         self.time_row.set_title("Time Remaining")
-        self.time_row.set_icon_name("hourglass-symbolic")
+        self.time_row.set_icon_name("alarm-symbolic")
         self.time_suffix_label = Gtk.Label(label="—")
         self.time_row.add_suffix(self.time_suffix_label)
         stats_group.add(self.time_row)
