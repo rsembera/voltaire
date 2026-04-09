@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <script src="chart.min.js"></script>
+<script src="chartjs-adapter-date-fns.min.js"></script>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
@@ -11,21 +12,9 @@
     padding: 16px;
     color: #333;
   }
-  @media (prefers-color-scheme: dark) {
-    body { color: #eee; }
-  }
-  .chart-container {
-    position: relative;
-    width: 100%;
-    height: 280px;
-    margin-bottom: 24px;
-  }
-  .window-buttons {
-    display: flex;
-    justify-content: center;
-    gap: 8px;
-    margin-bottom: 16px;
-  }
+  @media (prefers-color-scheme: dark) { body { color: #eee; } }
+  .chart-container { position: relative; width: 100%; height: 280px; margin-bottom: 24px; }
+  .window-buttons { display: flex; justify-content: center; gap: 8px; margin-bottom: 16px; }
 </style>
 </head>
 <body>
@@ -34,139 +23,123 @@
     <button id="btn-48h" onclick="setWindow('48h')">48 Hours</button>
     <button id="btn-7d" onclick="setWindow('7d')">7 Days</button>
   </div>
-
   <div style="display:flex; justify-content:center; gap:16px; margin-bottom:12px; font-size:13px;">
     <span><span style="display:inline-block;width:12px;height:12px;background:#3584e4;border-radius:2px;margin-right:4px;vertical-align:middle;"></span>On Battery</span>
     <span><span style="display:inline-block;width:12px;height:12px;background:#2ec27e;border-radius:2px;margin-right:4px;vertical-align:middle;"></span>Charging</span>
   </div>
-
   <h3 style="margin-bottom: 8px;">Battery Level</h3>
-  <div class="chart-container">
-    <canvas id="levelChart"></canvas>
-  </div>
-
+  <div class="chart-container"><canvas id="levelChart"></canvas></div>
   <h3 style="margin-bottom: 8px;">Power Draw (Watts)</h3>
-  <div class="chart-container">
-    <canvas id="powerChart"></canvas>
-  </div>
-
+  <div class="chart-container"><canvas id="powerChart"></canvas></div>
 <script>
   let levelChart, powerChart;
   let currentWindow = '24h';
-  let currentData = [];
+  let chargingRanges = [];
 
   function getColors() {
     const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
     return {
       text: dark ? '#ddd' : '#333',
       grid: dark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)',
-      batteryLine: '#3584e4',
-      batteryFill: dark ? 'rgba(53,132,228,0.2)' : 'rgba(53,132,228,0.15)',
-      chargingLine: '#2ec27e',
-      chargingFill: dark ? 'rgba(46,194,126,0.2)' : 'rgba(46,194,126,0.15)',
+      line: '#3584e4',
+      fill: dark ? 'rgba(53,132,228,0.2)' : 'rgba(53,132,228,0.15)',
+      chargingBg: dark ? 'rgba(46,194,126,0.15)' : 'rgba(46,194,126,0.12)',
       powerLine: '#e66100',
       powerFill: dark ? 'rgba(230,97,0,0.2)' : 'rgba(230,97,0,0.15)',
     };
   }
+  function getTimeUnit() { return currentWindow === '7d' ? 'day' : 'hour'; }
 
-  function segmentColor(colorBattery, colorCharging) {
-    return (ctx) => {
-      if (!currentData.length) return colorBattery;
-      const i = ctx.p0DataIndex;
-      return currentData[i] && currentData[i].charging ? colorCharging : colorBattery;
-    };
-  }
+  // Plugin: draw green background bands for charging periods
+  const chargingBgPlugin = {
+    id: 'chargingBg',
+    beforeDraw(chart) {
+      if (!chargingRanges.length) return;
+      const { ctx, chartArea, scales: { x } } = chart;
+      if (!chartArea) return;
+      const bgColor = getColors().chargingBg;
+      ctx.save();
+      for (const range of chargingRanges) {
+        const x1 = x.getPixelForValue(range.start.getTime());
+        const x2 = x.getPixelForValue(range.end.getTime());
+        if (x2 < chartArea.left || x1 > chartArea.right) continue;
+        const left = Math.max(x1, chartArea.left);
+        const right = Math.min(x2, chartArea.right);
+        ctx.fillStyle = bgColor;
+        ctx.fillRect(left, chartArea.top, right - left, chartArea.bottom - chartArea.top);
+      }
+      ctx.restore();
+    }
+  };
 
   function initCharts() {
     const c = getColors();
+    const xScale = {
+      type: 'time',
+      time: { unit: getTimeUnit(), displayFormats: { hour: 'HH:mm', day: 'MMM d' } },
+      ticks: { color: c.text, maxTicksLimit: 8, maxRotation: 0 },
+      grid: { color: c.grid },
+    };
+    const dsBase = { tension: 0.3, pointRadius: 0, pointHitRadius: 10, borderWidth: 2 };
 
     levelChart = new Chart(document.getElementById('levelChart').getContext('2d'), {
       type: 'line',
-      data: {
-        labels: [],
-        datasets: [{
-          label: 'Battery %',
-          data: [],
-          segment: {
-            borderColor: (ctx) => segmentColor(c.batteryLine, c.chargingLine)(ctx),
-            backgroundColor: (ctx) => segmentColor(c.batteryFill, c.chargingFill)(ctx),
-          },
-          borderColor: c.batteryLine,
-          backgroundColor: c.batteryFill,
-          fill: true,
-          tension: 0.3,
-          pointRadius: 0,
-          pointHitRadius: 10,
-          borderWidth: 2,
-        }]
-      },
+      plugins: [chargingBgPlugin],
+      data: { datasets: [{
+        ...dsBase, label: 'Battery %', data: [],
+        borderColor: c.line, backgroundColor: c.fill, fill: true, spanGaps: true,
+      }]},
       options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        animation: { duration: 400 },
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            callbacks: {
-              afterLabel: (ctx) => {
-                const d = currentData[ctx.dataIndex];
-                return d && d.charging ? '(Charging)' : '(On Battery)';
-              }
-            }
-          }
-        },
-        scales: {
-          x: { ticks: { color: c.text, maxTicksLimit: 8, maxRotation: 0 }, grid: { color: c.grid } },
-          y: { min: 0, max: 100, ticks: { color: c.text }, grid: { color: c.grid } }
-        }
+        responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
+        plugins: { legend: { display: false } },
+        scales: { x: {...xScale}, y: { min: 0, max: 100, ticks: { color: c.text }, grid: { color: c.grid } } }
       }
     });
 
     powerChart = new Chart(document.getElementById('powerChart').getContext('2d'), {
       type: 'line',
-      data: {
-        labels: [],
-        datasets: [{
-          label: 'Power (W)',
-          data: [],
-          segment: {
-            borderColor: (ctx) => segmentColor(c.powerLine, c.chargingLine)(ctx),
-          },
-          borderColor: c.powerLine,
-          backgroundColor: c.powerFill,
-          fill: true,
-          tension: 0.3,
-          pointRadius: 0,
-          pointHitRadius: 10,
-          borderWidth: 2,
-        }]
-      },
+      data: { datasets: [{
+        ...dsBase, label: 'Power (W)', data: [],
+        borderColor: c.powerLine, backgroundColor: c.powerFill, fill: true, spanGaps: false,
+      }]},
       options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        animation: { duration: 400 },
+        responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
         plugins: { legend: { display: false } },
-        scales: {
-          x: { ticks: { color: c.text, maxTicksLimit: 8, maxRotation: 0 }, grid: { color: c.grid } },
-          y: { min: 0, ticks: { color: c.text }, grid: { color: c.grid } }
-        }
+        scales: { x: {...xScale}, y: { min: 0, ticks: { color: c.text }, grid: { color: c.grid } } }
       }
     });
   }
 
   function updateData(jsonStr) {
     const data = JSON.parse(jsonStr);
-    currentData = data;
-    const labels = data.map(d => d.time);
-    const levels = data.map(d => d.capacity_pct);
-    const power = data.map(d => d.power_w);
 
-    levelChart.data.labels = labels;
-    levelChart.data.datasets[0].data = levels;
+    // Build charging time ranges
+    chargingRanges = [];
+    let rangeStart = null;
+    for (let i = 0; i < data.length; i++) {
+      const d = data[i];
+      if (d.charging && !rangeStart) {
+        rangeStart = new Date(d.time);
+      } else if (!d.charging && rangeStart) {
+        chargingRanges.push({ start: rangeStart, end: new Date(data[i-1].time) });
+        rangeStart = null;
+      }
+    }
+    if (rangeStart) {
+      chargingRanges.push({ start: rangeStart, end: new Date(data[data.length-1].time) });
+    }
+
+    // Level chart: all real data points (skip nulls)
+    const levelData = data.filter(d => d.capacity_pct !== null).map(d => ({ x: new Date(d.time), y: d.capacity_pct }));
+    // Power chart: include nulls for gap breaks
+    const powerData = data.map(d => ({ x: new Date(d.time), y: d.power_w }));
+
+    levelChart.data.datasets[0].data = levelData;
+    levelChart.options.scales.x.time.unit = getTimeUnit();
     levelChart.update();
 
-    powerChart.data.labels = labels;
-    powerChart.data.datasets[0].data = power;
+    powerChart.data.datasets[0].data = powerData;
+    powerChart.options.scales.x.time.unit = getTimeUnit();
     powerChart.update();
   }
 
@@ -174,30 +147,24 @@
     currentWindow = w;
     document.querySelectorAll('.window-buttons button').forEach(b => b.classList.remove('active'));
     document.getElementById('btn-' + w).classList.add('active');
-    window.webkit.messageHandlers.voltaire.postMessage(w);
+    try { window.webkit.messageHandlers.voltaire.postMessage(w); } catch(e) { console.log(e); }
   }
 
-  // Style the buttons
   document.querySelectorAll('.window-buttons button').forEach(btn => {
     btn.style.cssText = 'padding: 6px 16px; border: 1px solid #999; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font-size: 14px;';
   });
   function styleActive() {
     document.querySelectorAll('.window-buttons button').forEach(btn => {
       if (btn.classList.contains('active')) {
-        btn.style.background = '#3584e4';
-        btn.style.color = '#fff';
-        btn.style.borderColor = '#3584e4';
+        btn.style.background = '#3584e4'; btn.style.color = '#fff'; btn.style.borderColor = '#3584e4';
       } else {
-        btn.style.background = 'transparent';
-        btn.style.color = 'inherit';
-        btn.style.borderColor = '#999';
+        btn.style.background = 'transparent'; btn.style.color = 'inherit'; btn.style.borderColor = '#999';
       }
     });
   }
   new MutationObserver(styleActive).observe(document.querySelector('.window-buttons'), {
     subtree: true, attributes: true, attributeFilter: ['class']
   });
-
   initCharts();
   styleActive();
 </script>

@@ -3,6 +3,7 @@
 import sys
 import json
 from pathlib import Path
+from datetime import datetime
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -168,7 +169,13 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
     def _on_history_window_change(self, content_manager, js_result):
         """Handle time window change from JavaScript."""
-        value = js_result.to_string()
+        try:
+            value = js_result.get_js_value().to_string()
+        except AttributeError:
+            try:
+                value = js_result.to_string()
+            except:
+                return
         if value in ("24h", "48h", "7d"):
             self.history_window = value
             self._refresh_history_data()
@@ -191,17 +198,30 @@ class VoltaireWindow(Adw.ApplicationWindow):
         ).fetchall()
 
         data = []
+        prev_ts = None
         for row in rows:
-            # Format time label based on window
-            ts = row["timestamp"]
-            if self.history_window == "7d":
-                time_label = ts[5:16]  # "MM-DDThh:mm"
-            else:
-                time_label = ts[11:16]  # "hh:mm"
-
             power_w = row["power_now_uw"] / 1_000_000 if row["power_now_uw"] else 0
+            ts = row["timestamp"]
+
+            # Detect gaps > 2.5 minutes and insert null power to break that line
+            if prev_ts:
+                try:
+                    t1 = datetime.fromisoformat(prev_ts)
+                    t2 = datetime.fromisoformat(ts)
+                    gap = (t2 - t1).total_seconds()
+                    if gap > 150:
+                        data.append({
+                            "time": prev_ts,
+                            "capacity_pct": data[-1]["capacity_pct"] if data else None,
+                            "power_w": None,
+                            "charging": False,
+                        })
+                except ValueError:
+                    pass
+
+            prev_ts = ts
             data.append({
-                "time": time_label,
+                "time": ts,
                 "capacity_pct": row["capacity_pct"],
                 "power_w": round(power_w, 1),
                 "charging": row["status"] == "Charging",
