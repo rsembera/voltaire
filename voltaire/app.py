@@ -202,16 +202,19 @@ class VoltaireWindow(Adw.ApplicationWindow):
                     gap = (t2 - t1).total_seconds()
                     if gap > 150:
                         prev_was_charging = data[-1]["charging"] if data else False
+                        prev_cap = data[-1]["capacity_pct"] if data else 0
+                        # Infer charging if battery level rose across the gap
+                        charged_during_gap = row["capacity_pct"] > prev_cap + 2 if prev_cap else False
+                        was_charging = prev_was_charging or charged_during_gap
                         # Insert null power at the old timestamp to break power line
                         data.append({
                             "time": prev_ts,
-                            "capacity_pct": data[-1]["capacity_pct"] if data else None,
+                            "capacity_pct": prev_cap,
                             "power_w": None,
-                            "charging": prev_was_charging,
+                            "charging": was_charging,
                         })
-                        # If charging before suspend, insert synthetic point at resume
-                        # to show charging continued through suspend
-                        if prev_was_charging:
+                        # If charging (recorded or inferred), insert synthetic point at resume
+                        if was_charging:
                             data.append({
                                 "time": ts,
                                 "capacity_pct": row["capacity_pct"],
