@@ -31,6 +31,8 @@
   let currentWindow = '24h';
   // Parallel array: true/false for each level data point
   let isCharging = [];
+  // Full dataset from Python (always 7 days)
+  let allData = [];
 
   const COLORS = {
     battLine: '#3584e4', battFill: 'rgba(53,132,228,0.15)',
@@ -41,7 +43,15 @@
   function dark() { return window.matchMedia('(prefers-color-scheme: dark)').matches; }
   function txtColor() { return dark() ? '#ddd' : '#333'; }
   function gridColor() { return dark() ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)'; }
-  function getTimeUnit() { return currentWindow === '7d' ? 'day' : 'hour'; }
+  function getTimeUnit() {
+    if (currentWindow === '7d') return 'day';
+    if (currentWindow === '48h') return 'hour';
+    return 'hour';
+  }
+
+  function getTimeDisplayFormats() {
+    return { hour: 'HH:mm', day: 'EEE MMM d' };
+  }
 
   function segLine(ctx) { return isCharging[ctx.p1DataIndex] ? COLORS.chrgLine : COLORS.battLine; }
   function segFill(ctx) { return isCharging[ctx.p1DataIndex] ? COLORS.chrgFill : COLORS.battFill; }
@@ -50,7 +60,7 @@
     const tc = txtColor(), gc = gridColor();
     const xOpts = {
       type: 'time',
-      time: { unit: getTimeUnit(), displayFormats: { hour: 'HH:mm', day: 'MMM d' } },
+      time: { unit: getTimeUnit(), displayFormats: getTimeDisplayFormats(), round: currentWindow === '7d' ? 'day' : false },
       ticks: { color: tc, maxTicksLimit: 8, maxRotation: 0 }, grid: { color: gc },
     };
 
@@ -85,7 +95,16 @@
   }
 
   function updateData(jsonStr) {
-    const data = JSON.parse(jsonStr);
+    allData = JSON.parse(jsonStr);
+    renderCharts();
+  }
+
+  function renderCharts() {
+    // Filter data by current time window
+    const now = Date.now();
+    const cutoffs = { '24h': 24*60*60*1000, '48h': 48*60*60*1000, '7d': 7*24*60*60*1000 };
+    const cutoff = now - cutoffs[currentWindow];
+    const data = allData.filter(d => new Date(d.time).getTime() >= cutoff);
 
     // Level: skip null capacity points, build parallel charging array
     const levelData = [];
@@ -102,9 +121,13 @@
 
     levelChart.data.datasets[0].data = levelData;
     levelChart.options.scales.x.time.unit = getTimeUnit();
+    levelChart.options.scales.x.time.displayFormats = getTimeDisplayFormats();
+    levelChart.options.scales.x.time.round = currentWindow === '7d' ? 'day' : false;
     levelChart.update();
     powerChart.data.datasets[0].data = powerData;
     powerChart.options.scales.x.time.unit = getTimeUnit();
+    powerChart.options.scales.x.time.displayFormats = getTimeDisplayFormats();
+    powerChart.options.scales.x.time.round = currentWindow === '7d' ? 'day' : false;
     powerChart.update();
   }
 
@@ -112,7 +135,8 @@
     currentWindow = w;
     document.querySelectorAll('.window-buttons button').forEach(b => b.classList.remove('active'));
     document.getElementById('btn-' + w).classList.add('active');
-    try { window.webkit.messageHandlers.voltaire.postMessage(w); } catch(e) { console.error('postMessage failed', e); }
+    styleActive();
+    renderCharts();
   }
   document.querySelectorAll('.window-buttons button').forEach(btn => {
     btn.style.cssText = 'padding: 6px 16px; border: 1px solid #999; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font-size: 14px;';

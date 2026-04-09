@@ -180,19 +180,12 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
     def _refresh_history_data(self):
         """Query the database and push data to the Chart.js charts."""
-        if self.history_window == "24h":
-            interval = "-24 hours"
-        elif self.history_window == "48h":
-            interval = "-48 hours"
-        else:
-            interval = "-7 days"
-
+        # Always fetch 7 days — JS handles time window filtering
         rows = self.conn.execute(
             """SELECT timestamp, capacity_pct, power_now_uw, status
                FROM battery_log
-               WHERE timestamp > datetime('now', ?, 'localtime')
+               WHERE timestamp > datetime('now', '-7 days', 'localtime')
                ORDER BY timestamp ASC""",
-            (interval,),
         ).fetchall()
 
         data = []
