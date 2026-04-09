@@ -167,15 +167,13 @@ class VoltaireWindow(Adw.ApplicationWindow):
             # Set up periodic refresh
             GLib.timeout_add_seconds(60, self._refresh_history_data)
 
-    def _on_history_window_change(self, content_manager, js_result):
+    def _on_history_window_change(self, content_manager, js_message):
         """Handle time window change from JavaScript."""
         try:
-            value = js_result.get_js_value().to_string()
-        except AttributeError:
-            try:
-                value = js_result.to_string()
-            except:
-                return
+            value = js_message.get_js_value().to_string()
+        except Exception as e:
+            print(f"[voltaire] message handler error: {e}")
+            return
         if value in ("24h", "48h", "7d"):
             self.history_window = value
             self._refresh_history_data()

@@ -43,7 +43,7 @@
       grid: dark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)',
       line: '#3584e4',
       fill: dark ? 'rgba(53,132,228,0.2)' : 'rgba(53,132,228,0.15)',
-      chargingBg: dark ? 'rgba(46,194,126,0.15)' : 'rgba(46,194,126,0.12)',
+      chargingBg: dark ? 'rgba(46,194,126,0.30)' : 'rgba(46,194,126,0.25)',
       powerLine: '#e66100',
       powerFill: dark ? 'rgba(230,97,0,0.2)' : 'rgba(230,97,0,0.15)',
     };
@@ -59,14 +59,14 @@
       if (!chartArea) return;
       const bgColor = getColors().chargingBg;
       ctx.save();
+      ctx.beginPath();
+      ctx.rect(chartArea.left, chartArea.top, chartArea.right - chartArea.left, chartArea.bottom - chartArea.top);
+      ctx.clip();
       for (const range of chargingRanges) {
-        const x1 = x.getPixelForValue(range.start.getTime());
-        const x2 = x.getPixelForValue(range.end.getTime());
-        if (x2 < chartArea.left || x1 > chartArea.right) continue;
-        const left = Math.max(x1, chartArea.left);
-        const right = Math.min(x2, chartArea.right);
+        const x1 = x.getPixelForValue(range.start);
+        const x2 = x.getPixelForValue(range.end);
         ctx.fillStyle = bgColor;
-        ctx.fillRect(left, chartArea.top, right - left, chartArea.bottom - chartArea.top);
+        ctx.fillRect(x1, chartArea.top, x2 - x1, chartArea.bottom - chartArea.top);
       }
       ctx.restore();
     }
