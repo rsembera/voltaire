@@ -218,9 +218,12 @@ class VoltaireWindow(Adw.ApplicationWindow):
                         # 1. Last data point before gap had AC plugged in, OR
                         # 2. Battery level rose across the gap, OR
                         # 3. Battery stayed near the charge threshold ceiling
+                        # BUT: if battery level dropped, it was likely unplugged
+                        #      during suspend, so don't mark as charging
+                        level_dropped = resume_cap < prev_cap - 1 if prev_cap else False
                         level_rose = resume_cap > prev_cap + 2 if prev_cap else False
                         near_threshold = resume_cap >= charge_end - 3 and gap > 3600
-                        charged_during_gap = prev_was_charging or level_rose or near_threshold
+                        charged_during_gap = (prev_was_charging or level_rose or near_threshold) and not level_dropped
                         was_charging = charged_during_gap
                         # Insert null power at the old timestamp to break power line
                         data.append({
