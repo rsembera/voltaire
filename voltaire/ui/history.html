@@ -71,18 +71,12 @@
 
     levelChart = new Chart(document.getElementById('levelChart').getContext('2d'), {
       type: 'line',
-      data: { datasets: [
-        {
-          label: 'On Battery', data: [],
-          borderColor: COLORS.battLine, backgroundColor: COLORS.battFill,
-          fill: true, tension: 0.3, pointRadius: 0, pointHitRadius: 10, borderWidth: 2, spanGaps: false,
-        },
-        {
-          label: 'Charging', data: [],
-          borderColor: COLORS.chrgLine, backgroundColor: COLORS.chrgFill,
-          fill: true, tension: 0.3, pointRadius: 0, pointHitRadius: 10, borderWidth: 2, spanGaps: false,
-        },
-      ]},
+      data: { datasets: [{
+        data: [],
+        segment: { borderColor: segLine, backgroundColor: segFill },
+        borderColor: COLORS.battLine, backgroundColor: COLORS.battFill,
+        fill: true, tension: 0.3, pointRadius: 0, pointHitRadius: 10, borderWidth: 2, spanGaps: true,
+      }]},
       options: {
         responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
         plugins: { legend: { display: false } },
