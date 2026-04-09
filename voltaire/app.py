@@ -122,6 +122,27 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self.threshold_row.add_suffix(self.threshold_suffix_label)
         stats_group.add(self.threshold_row)
 
+        # Drain rate group
+        drain_group = Adw.PreferencesGroup()
+        drain_group.set_title("Drain Rate")
+        inner.append(drain_group)
+
+        # Current drain rate
+        self.drain_current_row = Adw.ActionRow()
+        self.drain_current_row.set_title("Current")
+        self.drain_current_row.set_subtitle("Based on last 10 minutes")
+        self.drain_current_suffix = Gtk.Label(label="—")
+        self.drain_current_row.add_suffix(self.drain_current_suffix)
+        drain_group.add(self.drain_current_row)
+
+        # Session drain rate
+        self.drain_session_row = Adw.ActionRow()
+        self.drain_session_row.set_title("Session Average")
+        self.drain_session_row.set_subtitle("Since last unplug")
+        self.drain_session_suffix = Gtk.Label(label="—")
+        self.drain_session_row.add_suffix(self.drain_session_suffix)
+        drain_group.add(self.drain_session_row)
+
     def _build_history(self):
         """Build the History view with Chart.js graphs in a WebKitWebView."""
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -545,7 +566,67 @@ class VoltaireWindow(Adw.ApplicationWindow):
             volts = bat["voltage_now_uv"] / 1_000_000
             self.voltage_suffix.set_label(f"{volts:.3f} V")
 
+        # Drain rate calculations (only when on battery)
+        self._update_drain_rates(status)
+
         return True  # Keep the timer running
+
+    def _update_drain_rates(self, status):
+        """Calculate and display current and session drain rates."""
+        if status != "Discharging":
+            self.drain_current_suffix.set_label("— (charging)")
+            self.drain_session_suffix.set_label("— (charging)")
+            return
+
+        now_str = "datetime('now', 'localtime')"
+
+        # Current rate: compare battery level 10 minutes ago to now
+        recent = self.conn.execute(
+            f"""SELECT capacity_pct, timestamp FROM battery_log
+                WHERE timestamp > datetime('now', '-12 minutes', 'localtime')
+                  AND ac_online = 0
+                ORDER BY timestamp ASC LIMIT 1""",
+        ).fetchone()
+        latest = self.conn.execute(
+            """SELECT capacity_pct, timestamp FROM battery_log
+               ORDER BY id DESC LIMIT 1""",
+        ).fetchone()
+
+        if recent and latest and recent["timestamp"] != latest["timestamp"]:
+            t1 = datetime.fromisoformat(recent["timestamp"])
+            t2 = datetime.fromisoformat(latest["timestamp"])
+            hours = (t2 - t1).total_seconds() / 3600
+            if hours > 0.05:  # At least 3 minutes of data
+                drain = recent["capacity_pct"] - latest["capacity_pct"]
+                rate = drain / hours
+                if rate > 0:
+                    self.drain_current_suffix.set_label(f"{rate:.1f}%/hr")
+                else:
+                    self.drain_current_suffix.set_label("0%/hr")
+            else:
+                self.drain_current_suffix.set_label("Calculating...")
+        else:
+            self.drain_current_suffix.set_label("Calculating...")
+
+        # Session rate: find when we last went off charger and calculate since then
+        last_charged = self.conn.execute(
+            """SELECT timestamp, capacity_pct FROM battery_log
+               WHERE (ac_online = 1 OR status = 'Charging')
+               ORDER BY id DESC LIMIT 1""",
+        ).fetchone()
+
+        if last_charged and latest:
+            t1 = datetime.fromisoformat(last_charged["timestamp"])
+            t2 = datetime.fromisoformat(latest["timestamp"])
+            hours = (t2 - t1).total_seconds() / 3600
+            if hours > 0.05:
+                drain = last_charged["capacity_pct"] - latest["capacity_pct"]
+                rate = drain / hours if drain > 0 else 0
+                self.drain_session_suffix.set_label(f"{rate:.1f}%/hr")
+            else:
+                self.drain_session_suffix.set_label("Calculating...")
+        else:
+            self.drain_session_suffix.set_label("No data")
 
 
 class VoltaireApp(Adw.Application):

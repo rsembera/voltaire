@@ -7,11 +7,12 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 **v0.1.0** — Core features complete, in daily use on Apollo (ThinkPad X13 Gen 6).
 
 ### What's Done
-- Dashboard with live battery stats (auto-refreshing every 5s)
+- Dashboard with live battery stats, drain rate (current + session average), auto-refreshing every 5s
 - History with Chart.js graphs, charging/discharging colour coding, suspend gap handling, fixed time windows (24h/48h/7d)
 - Health view with capacity, cycles, voltage
 - Processes view with top CPU consumers and level bars (1h/24h toggle)
-- Data collection daemon (systemd user service, 60s intervals)
+- Data collection daemon (systemd user service, 60s intervals, AC adapter detection)
+- Live dark/light mode switching for Chart.js graphs
 - Custom app icon, GNOME desktop integration
 - Launched from GNOME app list or `voltaire.sh`
 
@@ -125,7 +126,6 @@ python3 -m voltaire.app
 
 - **Data retention policy** — auto-prune entries older than 30 days
 - **No-battery graceful handling** — friendly message on desktops without `/sys/class/power_supply/BAT0`
-- **Dark mode verification** — ensure Chart.js graphs respect GTK dark/light theme correctly
 - **Dashboard scrolling** — scroll support for smaller windows
 - **CLI entry point** — clean `voltaire` command via alias or console_scripts
 
