@@ -615,7 +615,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
                ORDER BY id DESC LIMIT 1""",
         ).fetchone()
 
-        if last_charged and latest:
+        if last_charged:
             # Get all on-battery data points since last charge
             session_rows = self.conn.execute(
                 """SELECT timestamp, capacity_pct FROM battery_log
