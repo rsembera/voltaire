@@ -41,8 +41,8 @@
   };
 
   let forceDark = false;
-  // Parse ISO-ish timestamps as local time (Python sends without timezone)
-  function localDate(s) { return new Date(s.replace('T', ' ')); }
+  // Parse timestamps (now include timezone offset from Python)
+  function localDate(s) { return new Date(s); }
   function dark() { return forceDark || window.matchMedia('(prefers-color-scheme: dark)').matches; }
   function txtColor() { return dark() ? '#ccc' : '#555'; }
   function gridColor() { return dark() ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.1)'; }

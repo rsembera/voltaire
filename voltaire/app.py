@@ -247,6 +247,13 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
     def _refresh_history_data(self):
         """Query the database and push data to the Chart.js charts."""
+        # Get local timezone offset for JS-safe timestamps
+        import time as _time
+        _offset = _time.timezone if _time.daylight == 0 else _time.altzone
+        _h = -_offset // 3600
+        _m = abs(_offset) % 3600 // 60
+        tz_suffix = f"{_h:+03d}:{_m:02d}"
+
         # Always fetch 7 days — JS handles time window filtering
         rows = self.conn.execute(
             """SELECT timestamp, capacity_pct, power_now_uw, status, ac_online
@@ -289,7 +296,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
                         was_charging = charged_during_gap
                         # Insert null power at the old timestamp to break power line
                         data.append({
-                            "time": prev_ts,
+                            "time": prev_ts + tz_suffix,
                             "capacity_pct": prev_cap,
                             "power_w": None,
                             "charging": was_charging,
@@ -297,7 +304,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
                         # If charging (recorded or inferred), insert synthetic point at resume
                         if was_charging:
                             data.append({
-                                "time": ts,
+                                "time": ts + tz_suffix,
                                 "capacity_pct": row["capacity_pct"],
                                 "power_w": None,
                                 "charging": True,
@@ -310,7 +317,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
             ac = row["ac_online"]
             is_charging = ac == 1 if ac is not None else row["status"] == "Charging"
             data.append({
-                "time": ts,
+                "time": ts + tz_suffix,
                 "capacity_pct": row["capacity_pct"],
                 "power_w": round(power_w, 1),
                 "charging": is_charging,
