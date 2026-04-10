@@ -41,6 +41,8 @@
   };
 
   let forceDark = false;
+  // Parse ISO-ish timestamps as local time (Python sends without timezone)
+  function localDate(s) { return new Date(s.replace('T', ' ')); }
   function dark() { return forceDark || window.matchMedia('(prefers-color-scheme: dark)').matches; }
   function txtColor() { return dark() ? '#ccc' : '#555'; }
   function gridColor() { return dark() ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.1)'; }
@@ -64,8 +66,8 @@
   function getTimeUnit() {
     // Use 'day' only if data spans more than 2 days, otherwise 'hour'
     if (currentWindow === '7d' && allData.length >= 2) {
-      const first = new Date(allData[0].time);
-      const last = new Date(allData[allData.length - 1].time);
+      const first = localDate(allData[0].time);
+      const last = localDate(allData[allData.length - 1].time);
       const spanHours = (last - first) / (1000 * 60 * 60);
       if (spanHours > 48) return 'day';
     }
@@ -127,7 +129,10 @@
     const now = Date.now();
     const cutoffs = { '24h': 24*60*60*1000, '48h': 48*60*60*1000, '7d': 7*24*60*60*1000 };
     const cutoff = now - cutoffs[currentWindow];
-    const data = allData.filter(d => new Date(d.time).getTime() >= cutoff);
+    const data = allData.filter(d => {
+      const t = localDate(d.time).getTime();
+      return t >= cutoff;
+    });
 
     // Fixed time range — always show the full window
     const xMin = new Date(cutoff);
@@ -138,13 +143,13 @@
     isCharging = [];
     for (const d of data) {
       if (d.capacity_pct !== null) {
-        levelData.push({ x: new Date(d.time), y: d.capacity_pct });
+        levelData.push({ x: localDate(d.time), y: d.capacity_pct });
         isCharging.push(!!d.charging);
       }
     }
 
     // Power: keep nulls for gap breaks
-    const powerData = data.map(d => ({ x: new Date(d.time), y: d.power_w }));
+    const powerData = data.map(d => ({ x: localDate(d.time), y: d.power_w }));
 
     levelChart.data.datasets[0].data = levelData;
     levelChart.options.scales.x.time.unit = getTimeUnit();
