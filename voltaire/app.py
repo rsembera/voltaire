@@ -301,14 +301,13 @@ class VoltaireWindow(Adw.ApplicationWindow):
                             "power_w": None,
                             "charging": was_charging,
                         })
-                        # If charging (recorded or inferred), insert synthetic point at resume
-                        if was_charging:
-                            data.append({
-                                "time": ts + tz_suffix,
-                                "capacity_pct": row["capacity_pct"],
-                                "power_w": None,
-                                "charging": True,
-                            })
+                        # Always insert bridge point at resume to connect the line across the gap
+                        data.append({
+                            "time": ts + tz_suffix,
+                            "capacity_pct": row["capacity_pct"],
+                            "power_w": None,
+                            "charging": was_charging,
+                        })
                 except ValueError:
                     pass
 
