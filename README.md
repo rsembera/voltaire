@@ -4,7 +4,7 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 
 ## Status
 
-**v0.1.0** — Core features complete, in daily use on Apollo (ThinkPad X13 Gen 6).
+**v1.0.0** — Feature-complete, in daily use on Apollo (ThinkPad X13 Gen 6).
 
 ### What's Done
 - Dashboard with live battery stats, drain rate (current + session average), auto-refreshing every 5s
