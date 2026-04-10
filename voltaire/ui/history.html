@@ -134,10 +134,6 @@
       return t >= cutoff;
     });
 
-    // Fixed time range — always show the full window
-    const xMin = new Date(cutoff);
-    const xMax = new Date(now);
-
     // Level: skip null capacity points, build parallel charging array
     const levelData = [];
     isCharging = [];
@@ -154,14 +150,14 @@
     levelChart.data.datasets[0].data = levelData;
     levelChart.options.scales.x.time.unit = getTimeUnit();
     levelChart.options.scales.x.time.displayFormats = getTimeDisplayFormats();
-    levelChart.options.scales.x.min = xMin;
-    levelChart.options.scales.x.max = xMax;
+    levelChart.options.scales.x.min = cutoff;
+    levelChart.options.scales.x.max = now;
     levelChart.update();
     powerChart.data.datasets[0].data = powerData;
     powerChart.options.scales.x.time.unit = getTimeUnit();
     powerChart.options.scales.x.time.displayFormats = getTimeDisplayFormats();
-    powerChart.options.scales.x.min = xMin;
-    powerChart.options.scales.x.max = xMax;
+    powerChart.options.scales.x.min = cutoff;
+    powerChart.options.scales.x.max = now;
     powerChart.update();
   }
 
