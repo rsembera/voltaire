@@ -147,18 +147,47 @@
     // Power: keep nulls for gap breaks
     const powerData = data.map(d => ({ x: localDate(d.time), y: d.power_w }));
 
-    levelChart.data.datasets[0].data = levelData;
-    levelChart.options.scales.x.time.unit = getTimeUnit();
-    levelChart.options.scales.x.time.displayFormats = getTimeDisplayFormats();
-    levelChart.options.scales.x.min = cutoff;
-    levelChart.options.scales.x.max = now;
-    levelChart.update();
-    powerChart.data.datasets[0].data = powerData;
-    powerChart.options.scales.x.time.unit = getTimeUnit();
-    powerChart.options.scales.x.time.displayFormats = getTimeDisplayFormats();
-    powerChart.options.scales.x.min = cutoff;
-    powerChart.options.scales.x.max = now;
-    powerChart.update();
+    // Destroy and recreate charts with correct time bounds
+    if (levelChart) levelChart.destroy();
+    if (powerChart) powerChart.destroy();
+
+    const tc = txtColor(), gc = gridColor();
+    const dsBase = { tension: 0.3, pointRadius: 0, pointHitRadius: 10, borderWidth: 2 };
+    const xScale = {
+      type: 'time',
+      min: cutoff, max: now,
+      time: { unit: getTimeUnit(), displayFormats: getTimeDisplayFormats() },
+      ticks: { color: tc, maxTicksLimit: 8, maxRotation: 0 }, grid: { color: gc },
+    };
+
+    levelChart = new Chart(document.getElementById('levelChart').getContext('2d'), {
+      type: 'line',
+      data: { datasets: [{
+        ...dsBase, data: levelData,
+        segment: { borderColor: segLine, backgroundColor: segFill },
+        borderColor: COLORS.battLine, backgroundColor: COLORS.battFill,
+        fill: true, spanGaps: true,
+      }]},
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
+        plugins: { legend: { display: false } },
+        scales: { x: { ...xScale }, y: { min: 0, max: 100, ticks: { color: tc }, grid: { color: gc } } }
+      }
+    });
+
+    powerChart = new Chart(document.getElementById('powerChart').getContext('2d'), {
+      type: 'line',
+      data: { datasets: [{
+        ...dsBase, data: powerData,
+        borderColor: COLORS.powLine, backgroundColor: COLORS.powFill,
+        fill: true, spanGaps: false,
+      }]},
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
+        plugins: { legend: { display: false } },
+        scales: { x: { ...xScale }, y: { min: 0, ticks: { color: tc }, grid: { color: gc } } }
+      }
+    });
   }
 
   function setWindow(w) {
