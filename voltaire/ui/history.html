@@ -27,12 +27,11 @@
   <h3 style="margin-bottom: 8px;">Power Draw (Watts)</h3>
   <div class="chart-container"><canvas id="powerChart"></canvas></div>
 <script>
-  let levelChart, powerChart;
+  let levelChart = null, powerChart = null;
   let currentWindow = '24h';
-  // Parallel array: true/false for each level data point
   let isCharging = [];
-  // Full dataset from Python (always 7 days)
   let allData = [];
+  let lastWindow = null;
 
   const COLORS = {
     battLine: '#3584e4', battFill: 'rgba(53,132,228,0.15)',
@@ -41,82 +40,29 @@
   };
 
   let forceDark = false;
-  // Parse timestamps (now include timezone offset from Python)
   function localDate(s) { return new Date(s); }
   function dark() { return forceDark || window.matchMedia('(prefers-color-scheme: dark)').matches; }
   function txtColor() { return dark() ? '#ccc' : '#555'; }
   function gridColor() { return dark() ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.1)'; }
-  function setDarkMode(isDark) {
-    forceDark = isDark;
-    document.body.style.color = isDark ? '#eee' : '#333';
-    document.querySelectorAll('h3').forEach(h => h.style.color = isDark ? '#eee' : '#333');
-    document.querySelectorAll('.window-buttons button').forEach(btn => {
-      if (!btn.classList.contains('active')) {
-        btn.style.color = isDark ? '#eee' : 'inherit';
-        btn.style.borderColor = isDark ? '#666' : '#999';
-      }
-    });
-    // Reinit charts with correct colours
-    if (levelChart) levelChart.destroy();
-    if (powerChart) powerChart.destroy();
-    initCharts();
-    if (allData.length) renderCharts();
-  }
-
-  function getTimeUnit() {
-    // Use 'day' only if data spans more than 2 days, otherwise 'hour'
-    if (currentWindow === '7d' && allData.length >= 2) {
-      const first = localDate(allData[0].time);
-      const last = localDate(allData[allData.length - 1].time);
-      const spanHours = (last - first) / (1000 * 60 * 60);
-      if (spanHours > 48) return 'day';
-    }
-    return 'hour';
-  }
-
-  function getTimeDisplayFormats() {
-    return { hour: 'HH:mm', day: 'EEE MMM d' };
-  }
 
   function segLine(ctx) { return isCharging[ctx.p1DataIndex] ? COLORS.chrgLine : COLORS.battLine; }
   function segFill(ctx) { return isCharging[ctx.p1DataIndex] ? COLORS.chrgFill : COLORS.battFill; }
 
-  function initCharts() {
-    const tc = txtColor(), gc = gridColor();
-    const xOpts = {
-      type: 'time',
-      time: { unit: getTimeUnit(), displayFormats: getTimeDisplayFormats() },
-      ticks: { color: tc, maxTicksLimit: 8, maxRotation: 0 }, grid: { color: gc },
-    };
+  function getTimeUnit() {
+    if (currentWindow === '7d') return 'day';
+    return 'hour';
+  }
+  function getTimeDisplayFormats() {
+    return { hour: 'HH:mm', day: 'EEE MMM d' };
+  }
 
-    levelChart = new Chart(document.getElementById('levelChart').getContext('2d'), {
-      type: 'line',
-      data: { datasets: [{
-        data: [],
-        segment: { borderColor: segLine, backgroundColor: segFill },
-        borderColor: COLORS.battLine, backgroundColor: COLORS.battFill,
-        fill: true, tension: 0.3, pointRadius: 0, pointHitRadius: 10, borderWidth: 2, spanGaps: true,
-      }]},
-      options: {
-        responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
-        plugins: { legend: { display: false } },
-        scales: { x: { ...xOpts }, y: { min: 0, max: 100, ticks: { color: tc }, grid: { color: gc } } }
-      }
-    });
-
-    powerChart = new Chart(document.getElementById('powerChart').getContext('2d'), {
-      type: 'line',
-      data: { datasets: [{
-        data: [],
-        borderColor: COLORS.powLine, backgroundColor: COLORS.powFill,
-        fill: true, tension: 0.3, pointRadius: 0, pointHitRadius: 10, borderWidth: 2, spanGaps: false,
-      }]},
-      options: {
-        responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
-        plugins: { legend: { display: false } },
-        scales: { x: { ...xOpts }, y: { min: 0, ticks: { color: txtColor() }, grid: { color: gridColor() } } }
-      }
-    });
+  function setDarkMode(isDark) {
+    forceDark = isDark;
+    document.body.style.color = isDark ? '#eee' : '#333';
+    document.querySelectorAll('h3').forEach(h => h.style.color = isDark ? '#eee' : '#333');
+    // Force full chart rebuild with new colours
+    lastWindow = null;
+    if (allData.length) renderCharts();
   }
 
   function updateData(jsonStr) {
@@ -124,17 +70,12 @@
     renderCharts();
   }
 
-  function renderCharts() {
-    // Filter data by current time window
+  function buildChartData() {
     const now = Date.now();
-    const cutoffs = { '24h': 24*60*60*1000, '48h': 48*60*60*1000, '7d': 7*24*60*60*1000 };
+    const cutoffs = { '24h': 24*3600000, '48h': 48*3600000, '7d': 7*24*3600000 };
     const cutoff = now - cutoffs[currentWindow];
-    const data = allData.filter(d => {
-      const t = localDate(d.time).getTime();
-      return t >= cutoff;
-    });
+    const data = allData.filter(d => localDate(d.time).getTime() >= cutoff);
 
-    // Level: skip null capacity points, build parallel charging array
     const levelData = [];
     isCharging = [];
     for (const d of data) {
@@ -143,22 +84,21 @@
         isCharging.push(!!d.charging);
       }
     }
-
-    // Power: keep nulls for gap breaks
     const powerData = data.map(d => ({ x: localDate(d.time), y: d.power_w }));
+    return { levelData, powerData, cutoff, now };
+  }
 
-    // Destroy and recreate charts with correct time bounds
+  function createCharts(levelData, powerData, cutoff, now) {
     if (levelChart) levelChart.destroy();
     if (powerChart) powerChart.destroy();
 
     const tc = txtColor(), gc = gridColor();
-    const dsBase = { tension: 0.3, pointRadius: 0, pointHitRadius: 10, borderWidth: 2 };
     const xScale = {
-      type: 'time',
-      min: cutoff, max: now,
+      type: 'time', min: cutoff, max: now,
       time: { unit: getTimeUnit(), displayFormats: getTimeDisplayFormats() },
       ticks: { color: tc, maxTicksLimit: 8, maxRotation: 0 }, grid: { color: gc },
     };
+    const dsBase = { tension: 0.3, pointRadius: 0, pointHitRadius: 10, borderWidth: 2 };
 
     levelChart = new Chart(document.getElementById('levelChart').getContext('2d'), {
       type: 'line',
@@ -169,7 +109,7 @@
         fill: true, spanGaps: true,
       }]},
       options: {
-        responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
+        responsive: true, maintainAspectRatio: false, animation: false,
         plugins: { legend: { display: false } },
         scales: { x: { ...xScale }, y: { min: 0, max: 100, ticks: { color: tc }, grid: { color: gc } } }
       }
@@ -183,11 +123,27 @@
         fill: true, spanGaps: false,
       }]},
       options: {
-        responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
+        responsive: true, maintainAspectRatio: false, animation: false,
         plugins: { legend: { display: false } },
         scales: { x: { ...xScale }, y: { min: 0, ticks: { color: tc }, grid: { color: gc } } }
       }
     });
+    lastWindow = currentWindow;
+  }
+
+  function renderCharts() {
+    const { levelData, powerData, cutoff, now } = buildChartData();
+
+    // If window changed or charts don't exist, recreate
+    if (!levelChart || !powerChart || currentWindow !== lastWindow) {
+      createCharts(levelData, powerData, cutoff, now);
+      return;
+    }
+    // Otherwise just update data in place (no destroy/recreate = no pogoing)
+    levelChart.data.datasets[0].data = levelData;
+    powerChart.data.datasets[0].data = powerData;
+    levelChart.update('none');
+    powerChart.update('none');
   }
 
   function setWindow(w) {
@@ -196,7 +152,12 @@
     document.getElementById('btn-' + w).classList.add('active');
     styleActive();
     renderCharts();
+    // Tell Python about window change
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.voltaire) {
+      window.webkit.messageHandlers.voltaire.postMessage(w);
+    }
   }
+
   document.querySelectorAll('.window-buttons button').forEach(btn => {
     btn.style.cssText = 'padding: 6px 16px; border: 1px solid #999; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font-size: 14px;';
   });
@@ -207,10 +168,6 @@
       btn.style.borderColor = btn.classList.contains('active') ? '#3584e4' : '#999';
     });
   }
-  new MutationObserver(styleActive).observe(document.querySelector('.window-buttons'), {
-    subtree: true, attributes: true, attributeFilter: ['class']
-  });
-  initCharts();
   styleActive();
 </script>
 </body>

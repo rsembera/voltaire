@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html><head>
+<script src="chart.min.js"></script>
+<script src="chartjs-adapter-date-fns.min.js"></script>
+</head><body>
+<canvas id="test" style="width:600px;height:200px;"></canvas>
+<script>
+const now = Date.now();
+const h24 = 24*60*60*1000;
+const data = [
+  {x: now - 4*60*60*1000, y: 80},
+  {x: now - 3*60*60*1000, y: 75},
+  {x: now - 2*60*60*1000, y: 70},
+  {x: now - 1*60*60*1000, y: 65},
+  {x: now, y: 60},
+];
+new Chart(document.getElementById('test'), {
+  type: 'line',
+  data: { datasets: [{ data: data, borderColor: 'blue', fill: false }] },
+  options: {
+    scales: {
+      x: { type: 'time', min: now - h24, max: now,
+           time: { unit: 'hour', displayFormats: { hour: 'HH:mm' } } },
+      y: { min: 0, max: 100 }
+    }
+  }
+});
+</script></body></html>
