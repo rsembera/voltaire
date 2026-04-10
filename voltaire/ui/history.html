@@ -74,17 +74,45 @@
     const now = Date.now();
     const cutoffs = { '24h': 24*3600000, '48h': 48*3600000, '7d': 7*24*3600000 };
     const cutoff = now - cutoffs[currentWindow];
-    const data = allData.filter(d => localDate(d.time).getTime() >= cutoff);
+
+    // Find the last data point before the cutoff to anchor the left edge
+    let anchorIndex = -1;
+    for (let i = 0; i < allData.length; i++) {
+      const t = localDate(allData[i].time).getTime();
+      if (t < cutoff) anchorIndex = i;
+      else break;
+    }
+
+    // Include anchor point (if any) plus all points within the window
+    const data = [];
+    if (anchorIndex >= 0) {
+      // Create a synthetic point at the cutoff time with the anchor's values
+      const anchor = allData[anchorIndex];
+      data.push({
+        time: new Date(cutoff).toISOString(),
+        capacity_pct: anchor.capacity_pct,
+        power_w: anchor.power_w,
+        charging: anchor.charging,
+        synthetic: true,
+      });
+    }
+    for (const d of allData) {
+      if (localDate(d.time).getTime() >= cutoff) data.push(d);
+    }
 
     const levelData = [];
     isCharging = [];
     for (const d of data) {
       if (d.capacity_pct !== null) {
-        levelData.push({ x: localDate(d.time), y: d.capacity_pct });
+        const t = d.synthetic ? new Date(d.time) : localDate(d.time);
+        levelData.push({ x: t, y: d.capacity_pct });
         isCharging.push(!!d.charging);
       }
     }
-    const powerData = data.map(d => ({ x: localDate(d.time), y: d.power_w }));
+    const powerData = data.map(d => {
+      const t = d.synthetic ? new Date(d.time) : localDate(d.time);
+      return { x: t, y: d.power_w };
+    });
     return { levelData, powerData, cutoff, now };
   }
 
