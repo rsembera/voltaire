@@ -64,9 +64,17 @@ class VoltaireWindow(Adw.ApplicationWindow):
         # Refresh history when switching to History tab
         self.stack.connect("notify::visible-child", self._on_tab_changed)
 
+        # Refresh history when window is unminimized/focused
+        self.connect("notify::is-active", self._on_window_active)
+
     def _on_tab_changed(self, stack, pspec):
         """Refresh data when switching to a tab."""
         if stack.get_visible_child_name() == "history":
+            self._refresh_history_data()
+
+    def _on_window_active(self, window, pspec):
+        """Refresh history when window gains focus."""
+        if self.is_active() and self.stack.get_visible_child_name() == "history":
             self._refresh_history_data()
 
     def _build_no_battery(self):
