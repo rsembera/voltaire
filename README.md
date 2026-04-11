@@ -132,6 +132,7 @@ python3 -m voltaire.app
 
 ### Future
 
+- **Reduce WebKit overhead** — Voltaire's WebKitWebProcess uses ~21% CPU even when History tab isn't visible; investigate lazy-loading the WebView only when History tab is active, or pausing rendering when off-screen
 - **Packaging** — `.deb` package, possibly Flatpak
 - **Long-term health tracking** — graph battery capacity degradation over weeks/months
 - **System tray indicator** — once GNOME/Wayland properly supports it
