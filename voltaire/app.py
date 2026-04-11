@@ -470,21 +470,21 @@ class VoltaireWindow(Adw.ApplicationWindow):
             ac = anchor_row["ac_online"]
             is_charging = (ac == 1) if ac is not None else (anchor_row["status"] == "Charging")
 
-            # Infer whether charging happened across the gap between anchor and first real row,
-            # using the same logic as _parse_rows (level rose, or was plugged in, etc.)
+            # Infer charging across the gap between anchor and first real data point.
+            # Same logic as _parse_rows internal gap handling.
             if self._history_data:
                 first = self._history_data[0]
                 prev_cap   = anchor_row["capacity_pct"]
                 resume_cap = first["capacity_pct"]
                 level_rose    = resume_cap > prev_cap + 2
                 level_dropped = resume_cap < prev_cap - 1
-                near_thresh   = resume_cap >= charge_end - 3
-                gap_secs = (first["ts"] - cutoff).total_seconds() + (cutoff - datetime.fromisoformat(anchor_row["timestamp"])).total_seconds()
-                near_thresh = near_thresh and gap_secs > 3600
+                gap_secs = (first["ts"] - datetime.fromisoformat(anchor_row["timestamp"])).total_seconds()
+                near_thresh = resume_cap >= charge_end - 3 and gap_secs > 3600
                 charged = (is_charging or level_rose or near_thresh) and not level_dropped
             else:
                 charged = is_charging
 
+            # Synthetic point at the cutoff boundary with last-known capacity
             anchor_pt = {
                 "ts": cutoff,
                 "capacity_pct": anchor_row["capacity_pct"],
@@ -492,6 +492,27 @@ class VoltaireWindow(Adw.ApplicationWindow):
                 "charging": charged,
                 "gap": False,
             }
+
+            if self._history_data and charged:
+                # Insert a gap sentinel pair so the level line draws as charging-coloured
+                # across the entire stretch from cutoff to first real data point,
+                # matching how _parse_rows handles internal suspend gaps.
+                first = self._history_data[0]
+                self._history_data.insert(0, {
+                    "ts": first["ts"],
+                    "capacity_pct": first["capacity_pct"],
+                    "power_w": None,
+                    "charging": charged,
+                    "gap": True,
+                })
+                self._history_data.insert(0, {
+                    "ts": cutoff,
+                    "capacity_pct": anchor_row["capacity_pct"],
+                    "power_w": None,
+                    "charging": charged,
+                    "gap": True,
+                })
+
             self._history_data.insert(0, anchor_pt)
 
         # Compute power y-max
