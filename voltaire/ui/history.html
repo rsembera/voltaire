@@ -147,7 +147,14 @@
     };
     const dsBase = { tension: 0.3, pointRadius: 0, pointHitRadius: 10, borderWidth: 2 };
 
-    levelChart = new Chart(document.getElementById('levelChart').getContext('2d'), {
+    const levelCanvas = document.getElementById('levelChart');
+    const powerCanvas = document.getElementById('powerChart');
+    levelCanvas.width = levelCanvas.parentElement.clientWidth;
+    levelCanvas.height = levelCanvas.parentElement.clientHeight;
+    powerCanvas.width = powerCanvas.parentElement.clientWidth;
+    powerCanvas.height = powerCanvas.parentElement.clientHeight;
+
+    levelChart = new Chart(levelCanvas.getContext('2d'), {
       type: 'line',
       data: { datasets: [{
         ...dsBase, data: levelData,
@@ -156,13 +163,13 @@
         fill: true, spanGaps: true,
       }]},
       options: {
-        responsive: true, maintainAspectRatio: false, animation: false,
+        responsive: false, maintainAspectRatio: false, animation: false,
         plugins: { legend: { display: false } },
         scales: { x: { ...xScale }, y: { min: 0, max: 100, afterFit(axis) { axis.width = 40; }, ticks: { color: tc }, grid: { color: gc } } }
       }
     });
 
-    powerChart = new Chart(document.getElementById('powerChart').getContext('2d'), {
+    powerChart = new Chart(powerCanvas.getContext('2d'), {
       type: 'line',
       data: { datasets: [{
         ...dsBase, data: powerData,
@@ -170,7 +177,7 @@
         fill: true, spanGaps: false,
       }]},
       options: {
-        responsive: true, maintainAspectRatio: false, animation: false,
+        responsive: false, maintainAspectRatio: false, animation: false,
         plugins: { legend: { display: false } },
         scales: { x: { ...xScale }, y: { min: 0, afterFit(axis) { axis.width = 40; }, ticks: { color: tc }, grid: { color: gc } } }
       }
@@ -186,6 +193,13 @@
       createCharts(levelData, powerData, cutoff, now);
       return;
     }
+    // Re-sync canvas dimensions in case container was resized
+    const lc = document.getElementById('levelChart');
+    const pc = document.getElementById('powerChart');
+    lc.width = lc.parentElement.clientWidth;
+    lc.height = lc.parentElement.clientHeight;
+    pc.width = pc.parentElement.clientWidth;
+    pc.height = pc.parentElement.clientHeight;
     // Otherwise just update data in place (no destroy/recreate = no pogoing)
     levelChart.data.datasets[0].data = levelData;
     powerChart.data.datasets[0].data = powerData;
