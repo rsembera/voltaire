@@ -75,7 +75,8 @@ class VoltaireWindow(Adw.ApplicationWindow):
     def _on_window_active(self, window, pspec):
         """Refresh history when window gains focus."""
         if self.is_active() and self.stack.get_visible_child_name() == "history":
-            self._refresh_history_data()
+            # Small delay to let the window fully render before refreshing charts
+            GLib.timeout_add(300, self._refresh_history_data)
 
     def _build_no_battery(self):
         """Show a friendly message when no battery is detected."""
