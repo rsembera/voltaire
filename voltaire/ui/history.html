@@ -70,11 +70,13 @@
   function updateData(jsonStr) {
     allData = JSON.parse(jsonStr);
     renderCharts();
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-    const ss = String(now.getSeconds()).padStart(2, '0');
-    document.getElementById('lastUpdated').textContent = 'Last updated: ' + hh + ':' + mm + ':' + ss;
+    // Show timestamp of the most recent data point
+    if (allData.length > 0) {
+      const latest = localDate(allData[allData.length - 1].time);
+      const hh = String(latest.getHours()).padStart(2, '0');
+      const mm = String(latest.getMinutes()).padStart(2, '0');
+      document.getElementById('lastUpdated').textContent = 'Latest data: ' + hh + ':' + mm;
+    }
   }
 
   function buildChartData() {
