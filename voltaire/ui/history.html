@@ -27,6 +27,7 @@
   <div class="chart-container"><canvas id="levelChart"></canvas></div>
   <h3 style="margin-bottom: 8px;">Power Draw (Watts)</h3>
   <div class="chart-container"><canvas id="powerChart"></canvas></div>
+  <p id="lastUpdated" style="text-align: center; font-size: 12px; color: #999; margin-top: 8px;"></p>
 <script>
   let levelChart = null, powerChart = null;
   let currentWindow = '24h';
@@ -69,6 +70,11 @@
   function updateData(jsonStr) {
     allData = JSON.parse(jsonStr);
     renderCharts();
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    document.getElementById('lastUpdated').textContent = 'Last updated: ' + hh + ':' + mm + ':' + ss;
   }
 
   function buildChartData() {
