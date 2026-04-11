@@ -17,6 +17,7 @@
     <button id="btn-24h" onclick="setWindow('24h')" class="active">24 Hours</button>
     <button id="btn-48h" onclick="setWindow('48h')">48 Hours</button>
     <button id="btn-7d" onclick="setWindow('7d')">7 Days</button>
+    <button id="btn-refresh" onclick="requestRefresh()" title="Refresh" style="margin-left: 8px;">&#x21bb;</button>
   </div>
   <div style="display:flex; justify-content:center; gap:16px; margin-bottom:12px; font-size:13px;">
     <span><span style="display:inline-block;width:12px;height:12px;background:#3584e4;border-radius:2px;margin-right:4px;vertical-align:middle;"></span>On Battery</span>
@@ -176,7 +177,9 @@
 
   function setWindow(w) {
     currentWindow = w;
-    document.querySelectorAll('.window-buttons button').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.window-buttons button').forEach(b => {
+      if (b.id !== 'btn-refresh') b.classList.remove('active');
+    });
     document.getElementById('btn-' + w).classList.add('active');
     styleActive();
     renderCharts();
@@ -186,11 +189,19 @@
     }
   }
 
+  function requestRefresh() {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.voltaire) {
+      window.webkit.messageHandlers.voltaire.postMessage('refresh');
+    }
+  }
+
   document.querySelectorAll('.window-buttons button').forEach(btn => {
     btn.style.cssText = 'padding: 6px 16px; border: 1px solid #999; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font-size: 14px;';
   });
+  document.getElementById('btn-refresh').style.cssText = 'padding: 6px 10px; border: 1px solid #999; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font-size: 16px;';
   function styleActive() {
     document.querySelectorAll('.window-buttons button').forEach(btn => {
+      if (btn.id === 'btn-refresh') return;
       btn.style.background = btn.classList.contains('active') ? '#3584e4' : 'transparent';
       btn.style.color = btn.classList.contains('active') ? '#fff' : 'inherit';
       btn.style.borderColor = btn.classList.contains('active') ? '#3584e4' : '#999';

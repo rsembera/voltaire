@@ -242,11 +242,6 @@ class VoltaireWindow(Adw.ApplicationWindow):
         if self.webview is None:
             return
 
-        # Stop periodic refresh
-        if self._history_refresh_id is not None:
-            GLib.source_remove(self._history_refresh_id)
-            self._history_refresh_id = None
-
         self.history_page.remove(self.webview)
         self.webview = None
 
@@ -261,18 +256,6 @@ class VoltaireWindow(Adw.ApplicationWindow):
                 self._theme_handler_id = style_manager.connect("notify::dark", self._on_theme_changed)
             # Small delay to ensure Chart.js is fully initialized
             GLib.timeout_add(500, self._refresh_history_data)
-            # Start periodic refresh (only while History is active)
-            if self._history_refresh_id is not None:
-                GLib.source_remove(self._history_refresh_id)
-            self._history_refresh_id = GLib.timeout_add_seconds(60, self._periodic_history_refresh)
-
-    def _periodic_history_refresh(self):
-        """Refresh history data periodically."""
-        if self.webview is None:
-            self._history_refresh_id = None
-            return False  # Stop the timer
-        self._refresh_history_data()
-        return True  # Keep the timer running
 
     def _on_theme_changed(self, style_manager, pspec):
         """Re-push dark mode flag when system theme changes."""
@@ -286,13 +269,15 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self.webview.evaluate_javascript(js_dark, len(js_dark.encode()), None, None, None, None, None)
 
     def _on_history_window_change(self, content_manager, js_message):
-        """Handle time window change from JavaScript."""
+        """Handle time window change or refresh request from JavaScript."""
         try:
             value = js_message.get_js_value().to_string()
         except Exception as e:
             print(f"[voltaire] message handler error: {e}")
             return
-        if value in ("24h", "48h", "7d"):
+        if value == "refresh":
+            self._refresh_history_data()
+        elif value in ("24h", "48h", "7d"):
             self.history_window = value
             self._refresh_history_data()
 
