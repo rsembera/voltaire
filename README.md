@@ -8,15 +8,17 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 
 ### What's Done
 - Dashboard with live battery stats, drain rate (current + session average), auto-refreshing every 5s
-- History with Chart.js graphs, charging/discharging colour coding, suspend gap handling, fixed time windows (24h/48h/7d)
+- History with native Cairo charts, charging/discharging colour coding, suspend gap handling, fixed time windows (24h/48h/7d)
+- History anchors to last known value before the window, so the full time range always displays correctly
 - Health view with capacity, cycles, voltage
 - Processes view with top CPU consumers and level bars (1h/24h toggle)
 - Data collection daemon (systemd user service, 60s intervals, AC adapter detection)
 - Auto-prune data older than 30 days
 - Graceful "no battery" message on desktops
-- Live dark/light mode switching for Chart.js graphs
+- Dark/light mode support via Adwaita StyleManager
 - Custom app icon, GNOME desktop integration
 - Launched from GNOME app list, `voltaire.sh`, or `voltaire` command
+- Zero idle CPU — history charts draw only on demand, no background rendering
 
 ## Philosophy
 
@@ -40,8 +42,9 @@ Voltaire is a battery hub with four views:
 - Battery level over time (24-hour, 48-hour, weekly views)
 - Power draw trends
 - Charging/discharging segments colour-coded (blue = on battery, green = charging)
-- Smooth Chart.js graphs with tooltips
-- Bundled Chart.js — no CDN dependency
+- Suspend gap handling with charging inference across gaps
+- Anchor point at window boundary extrapolated from last known reading
+- Native Cairo rendering — zero idle CPU, no background compositor
 
 ### Health
 - Design capacity vs. current full capacity (health percentage)
@@ -64,11 +67,10 @@ Voltaire is a battery hub with four views:
 - Database at `~/.local/share/voltaire/voltaire.db` (XDG-compliant)
 - WAL mode for concurrent read/write
 
-### UI: GTK4 + Libadwaita (Hybrid)
-- Native GNOME shell: headerbar with ViewSwitcher, Adw.PreferencesGroup rows
-- Embedded WebKitWebView panel for Chart.js history graphs
-- Native GTK widgets for dashboard stats, health info, process list
-- Best of both worlds: native chrome, beautiful charts
+### UI: GTK4 + Libadwaita (Native)
+- Native GNOME shell throughout: headerbar with ViewSwitcher, Adw.PreferencesGroup rows
+- History charts drawn with Cairo via Gtk.DrawingArea — no embedded browser, no idle CPU cost
+- Dark/light mode via Adw.StyleManager
 
 ## Tech Stack
 
@@ -76,7 +78,7 @@ Voltaire is a battery hub with four views:
 |-----------|------------|
 | Language | Python 3 |
 | UI Framework | GTK4 + Libadwaita |
-| Charts | Chart.js 4.4 (bundled, in WebKitWebView) |
+| Charts | Cairo (via Gtk.DrawingArea) |
 | Database | SQLite (WAL mode) |
 | Service | systemd user unit |
 | Process Data | `/proc/` (per-process CPU time) |
@@ -84,7 +86,6 @@ Voltaire is a battery hub with four views:
 ## Dependencies
 
 - `python3`, `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-adw-1` (GTK4/Libadwaita)
-- `gir1.2-webkit-6.0` (WebKitGTK for Chart.js graphs)
 - `sqlite3` (Python stdlib)
 
 ## Installation
@@ -132,8 +133,9 @@ python3 -m voltaire.app
 
 ### Future
 
-- **Reduce WebKit overhead** — Voltaire's WebKitWebProcess uses ~21% CPU even when History tab isn't visible; investigate lazy-loading the WebView only when History tab is active, or pausing rendering when off-screen
 - **Packaging** — `.deb` package, possibly Flatpak
+- **Notifications** — low battery warnings, fully charged alerts
+- **CSV export** — export history data for external analysis
 - **Long-term health tracking** — graph battery capacity degradation over weeks/months
 - **System tray indicator** — once GNOME/Wayland properly supports it
 
