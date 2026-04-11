@@ -61,6 +61,14 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self._update_processes()
         GLib.timeout_add_seconds(60, self._update_processes)
 
+        # Refresh history when switching to History tab
+        self.stack.connect("notify::visible-child", self._on_tab_changed)
+
+    def _on_tab_changed(self, stack, pspec):
+        """Refresh data when switching to a tab."""
+        if stack.get_visible_child_name() == "history":
+            self._refresh_history_data()
+
     def _build_no_battery(self):
         """Show a friendly message when no battery is detected."""
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
@@ -221,8 +229,14 @@ class VoltaireWindow(Adw.ApplicationWindow):
             style_manager.connect("notify::dark", self._on_theme_changed)
             # Small delay to ensure Chart.js is fully initialized
             GLib.timeout_add(500, self._refresh_history_data)
-            # Set up periodic refresh
-            GLib.timeout_add_seconds(60, self._refresh_history_data)
+            # Set up periodic refresh — only when History tab is visible
+            GLib.timeout_add_seconds(60, self._periodic_history_refresh)
+
+    def _periodic_history_refresh(self):
+        """Only refresh history charts when the History tab is active."""
+        if self.stack.get_visible_child_name() == "history":
+            self._refresh_history_data()
+        return True  # Keep the timer running
 
     def _on_theme_changed(self, style_manager, pspec):
         """Re-push dark mode flag when system theme changes."""
