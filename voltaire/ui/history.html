@@ -164,7 +164,8 @@
       }]},
       options: {
         responsive: false, maintainAspectRatio: false, animation: false,
-        plugins: { legend: { display: false } },
+        events: [],
+        plugins: { legend: { display: false }, tooltip: { enabled: false } },
         scales: { x: { ...xScale }, y: { min: 0, max: 100, afterFit(axis) { axis.width = 40; }, ticks: { color: tc }, grid: { color: gc } } }
       }
     });
@@ -178,7 +179,8 @@
       }]},
       options: {
         responsive: false, maintainAspectRatio: false, animation: false,
-        plugins: { legend: { display: false } },
+        events: [],
+        plugins: { legend: { display: false }, tooltip: { enabled: false } },
         scales: { x: { ...xScale }, y: { min: 0, afterFit(axis) { axis.width = 40; }, ticks: { color: tc }, grid: { color: gc } } }
       }
     });
@@ -226,6 +228,7 @@
     btn.classList.remove('spinning');
     void btn.offsetWidth;  // Force reflow to restart animation
     btn.classList.add('spinning');
+    setTimeout(() => btn.classList.remove('spinning'), 700);
     if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.voltaire) {
       window.webkit.messageHandlers.voltaire.postMessage('refresh');
     }
