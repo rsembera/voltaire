@@ -456,15 +456,29 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
         self._history_data = _parse_rows(rows, charge_end)
 
-        # X-axis: start at first actual data point (not the query cutoff),
-        # so data always fills the chart rather than leaving a misleading empty gap.
-        # The window buttons still control how far back we query.
-        if self._history_data:
-            self._history_t_min = self._history_data[0]["ts"].timestamp()
-        else:
-            self._history_t_min = cutoff.timestamp()
+        # Anchor: find the last data point *before* the cutoff and synthesise a
+        # point right at the cutoff boundary, so the line always starts at the
+        # left edge of the window even when the laptop was suspended at cutoff time.
+        anchor_row = self.conn.execute(
+            """SELECT timestamp, capacity_pct, power_now_uw, status, ac_online
+               FROM battery_log
+               WHERE timestamp <= ?
+               ORDER BY timestamp DESC LIMIT 1""",
+            (cutoff.strftime("%Y-%m-%d %H:%M:%S"),),
+        ).fetchone()
+        if anchor_row:
+            ac = anchor_row["ac_online"]
+            is_charging = (ac == 1) if ac is not None else (anchor_row["status"] == "Charging")
+            anchor_pt = {
+                "ts": cutoff,
+                "capacity_pct": anchor_row["capacity_pct"],
+                "power_w": None,   # don't draw power for synthetic point
+                "charging": is_charging,
+                "gap": False,
+            }
+            self._history_data.insert(0, anchor_pt)
 
-        # Compute power y-max (round up to nearest 2W, minimum 10W)
+        # Compute power y-max
         power_vals = [p["power_w"] for p in self._history_data
                       if p["power_w"] is not None and not p.get("gap")]
         if power_vals:
