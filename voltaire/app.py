@@ -68,15 +68,19 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self.connect("notify::is-active", self._on_window_active)
 
     def _on_tab_changed(self, stack, pspec):
-        """Refresh data when switching to a tab."""
+        """Create WebView when switching to History, destroy when leaving."""
         if stack.get_visible_child_name() == "history":
-            self._refresh_history_data()
+            self._create_webview()
+        else:
+            self._destroy_webview()
 
     def _on_window_active(self, window, pspec):
         """Refresh history when window gains focus."""
         if self.is_active() and self.stack.get_visible_child_name() == "history":
-            # Small delay to let the window fully render before refreshing charts
-            GLib.timeout_add(300, self._refresh_history_data)
+            if self.webview is not None:
+                GLib.timeout_add(300, self._refresh_history_data)
+            else:
+                self._create_webview()
 
     def _build_no_battery(self):
         """Show a friendly message when no battery is detected."""
@@ -192,14 +196,21 @@ class VoltaireWindow(Adw.ApplicationWindow):
         drain_group.add(self.drain_session_row)
 
     def _build_history(self):
-        """Build the History view with Chart.js graphs in a WebKitWebView."""
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.stack.add_titled(page, "history", "History")
-        self.stack.get_page(page).set_icon_name("document-open-recent-symbolic")
+        """Build the History view — WebView is created lazily when tab is shown."""
+        self.history_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.stack.add_titled(self.history_page, "history", "History")
+        self.stack.get_page(self.history_page).set_icon_name("document-open-recent-symbolic")
 
         self.history_window = "24h"
+        self.webview = None
+        self._history_refresh_id = None
+        self._theme_handler_id = None
 
-        # WebKit view
+    def _create_webview(self):
+        """Create and load the WebKitWebView for charts."""
+        if self.webview is not None:
+            return  # Already exists
+
         self.webview = WebKit.WebView()
         self.webview.set_vexpand(True)
         self.webview.set_hexpand(True)
@@ -219,14 +230,25 @@ class VoltaireWindow(Adw.ApplicationWindow):
         content_manager.register_script_message_handler("voltaire")
         content_manager.connect("script-message-received::voltaire", self._on_history_window_change)
 
-        page.append(self.webview)
+        self.history_page.append(self.webview)
 
         # Load the HTML file
         html_path = Path(__file__).parent / "ui" / "history.html"
         self.webview.load_uri(html_path.as_uri())
-
-        # Refresh data once the page loads
         self.webview.connect("load-changed", self._on_webview_load_changed)
+
+    def _destroy_webview(self):
+        """Destroy the WebKitWebView to free resources."""
+        if self.webview is None:
+            return
+
+        # Stop periodic refresh
+        if self._history_refresh_id is not None:
+            GLib.source_remove(self._history_refresh_id)
+            self._history_refresh_id = None
+
+        self.history_page.remove(self.webview)
+        self.webview = None
 
     def _on_webview_load_changed(self, webview, event):
         """Inject data once the page finishes loading."""
@@ -234,21 +256,28 @@ class VoltaireWindow(Adw.ApplicationWindow):
             # Detect dark mode from GTK and tell JavaScript
             style_manager = Adw.StyleManager.get_default()
             self._push_dark_mode(style_manager)
-            # Monitor theme changes
-            style_manager.connect("notify::dark", self._on_theme_changed)
+            # Monitor theme changes (only connect once)
+            if self._theme_handler_id is None:
+                self._theme_handler_id = style_manager.connect("notify::dark", self._on_theme_changed)
             # Small delay to ensure Chart.js is fully initialized
             GLib.timeout_add(500, self._refresh_history_data)
-            # Set up periodic refresh
-            GLib.timeout_add_seconds(60, self._periodic_history_refresh)
+            # Start periodic refresh (only while History is active)
+            if self._history_refresh_id is not None:
+                GLib.source_remove(self._history_refresh_id)
+            self._history_refresh_id = GLib.timeout_add_seconds(60, self._periodic_history_refresh)
 
     def _periodic_history_refresh(self):
         """Refresh history data periodically."""
+        if self.webview is None:
+            self._history_refresh_id = None
+            return False  # Stop the timer
         self._refresh_history_data()
         return True  # Keep the timer running
 
     def _on_theme_changed(self, style_manager, pspec):
         """Re-push dark mode flag when system theme changes."""
-        self._push_dark_mode(style_manager)
+        if self.webview is not None:
+            self._push_dark_mode(style_manager)
 
     def _push_dark_mode(self, style_manager):
         """Tell JavaScript whether we're in dark mode."""
@@ -269,6 +298,8 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
     def _refresh_history_data(self):
         """Query the database and push data to the Chart.js charts."""
+        if self.webview is None:
+            return False
         # Get local timezone offset for JS-safe timestamps
         import time as _time
         _offset = _time.timezone if _time.daylight == 0 else _time.altzone
