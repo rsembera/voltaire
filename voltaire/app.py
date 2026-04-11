@@ -127,7 +127,9 @@ def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
     cur_pts = []
     for pt in data:
         v = get_value(pt)
-        if v is None or pt.get("gap"):
+        # Break the line only when the value itself is None (e.g. power_w at gap sentinels).
+        # Gap sentinels on the level chart have a valid capacity_pct, so we draw through them.
+        if v is None:
             if cur_pts:
                 segments.append((cur_col, cur_pts))
             cur_pts = []
@@ -345,7 +347,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
         # --- toolbar ---
         toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        toolbar.set_margin_top(10); toolbar.set_margin_bottom(4)
+        toolbar.set_margin_top(12); toolbar.set_margin_bottom(6)
         toolbar.set_margin_start(12); toolbar.set_margin_end(12)
         toolbar.set_halign(Gtk.Align.CENTER)
         page.append(toolbar)
@@ -363,23 +365,23 @@ class VoltaireWindow(Adw.ApplicationWindow):
         refresh_btn.connect("clicked", lambda _: self._load_history_data())
         toolbar.append(refresh_btn)
 
-        self._hist_timestamp = Gtk.Label(label="")
-        self._hist_timestamp.add_css_class("dim-label")
-        self._hist_timestamp.set_margin_start(8)
-        toolbar.append(self._hist_timestamp)
-
-        # --- legend ---
-        legend = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
-        legend.set_halign(Gtk.Align.CENTER)
-        legend.set_margin_bottom(4)
-        page.append(legend)
+        # --- legend + timestamp row ---
+        legend_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        legend_row.set_halign(Gtk.Align.CENTER)
+        legend_row.set_margin_bottom(6)
+        page.append(legend_row)
         for color_css, text in [("#3584e4", "On Battery"), ("#2ec27e", "Charging")]:
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
             swatch = Gtk.Label(label="  ")
             swatch.set_markup(f'<span background="{color_css}">  </span>')
             row.append(swatch)
             row.append(Gtk.Label(label=text))
-            legend.append(row)
+            legend_row.append(row)
+
+        self._hist_timestamp = Gtk.Label(label="")
+        self._hist_timestamp.add_css_class("dim-label")
+        self._hist_timestamp.set_margin_start(12)
+        legend_row.append(self._hist_timestamp)
 
         # --- scrollable chart area ---
         scroll = Gtk.ScrolledWindow()
