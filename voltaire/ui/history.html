@@ -27,7 +27,7 @@
   <div class="chart-container"><canvas id="levelChart"></canvas></div>
   <h3 style="margin-bottom: 8px;">Power Draw (Watts)</h3>
   <div class="chart-container"><canvas id="powerChart"></canvas></div>
-  <p id="lastUpdated" style="text-align: center; font-size: 12px; color: #999; margin-top: 8px;"></p>
+  <p id="lastUpdated" style="text-align: center; font-size: 12px; color: #999; margin-top: 8px; transition: color 0.8s;"></p>
 <script>
   let levelChart = null, powerChart = null;
   let currentWindow = '24h';
@@ -70,12 +70,20 @@
   function updateData(jsonStr) {
     allData = JSON.parse(jsonStr);
     renderCharts();
-    // Show timestamp of the most recent data point
+    // Show timestamp of the most recent data point with a brief highlight
     if (allData.length > 0) {
       const latest = localDate(allData[allData.length - 1].time);
       const hh = String(latest.getHours()).padStart(2, '0');
       const mm = String(latest.getMinutes()).padStart(2, '0');
-      document.getElementById('lastUpdated').textContent = 'Latest data: ' + hh + ':' + mm;
+      const el = document.getElementById('lastUpdated');
+      el.textContent = 'Latest data: ' + hh + ':' + mm;
+      // Flash green then fade back to grey
+      el.style.transition = 'none';
+      el.style.color = '#2ec27e';
+      requestAnimationFrame(() => {
+        el.style.transition = 'color 1.5s';
+        el.style.color = '#999';
+      });
     }
   }
 
