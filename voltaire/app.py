@@ -469,11 +469,27 @@ class VoltaireWindow(Adw.ApplicationWindow):
         if anchor_row:
             ac = anchor_row["ac_online"]
             is_charging = (ac == 1) if ac is not None else (anchor_row["status"] == "Charging")
+
+            # Infer whether charging happened across the gap between anchor and first real row,
+            # using the same logic as _parse_rows (level rose, or was plugged in, etc.)
+            if self._history_data:
+                first = self._history_data[0]
+                prev_cap   = anchor_row["capacity_pct"]
+                resume_cap = first["capacity_pct"]
+                level_rose    = resume_cap > prev_cap + 2
+                level_dropped = resume_cap < prev_cap - 1
+                near_thresh   = resume_cap >= charge_end - 3
+                gap_secs = (first["ts"] - cutoff).total_seconds() + (cutoff - datetime.fromisoformat(anchor_row["timestamp"])).total_seconds()
+                near_thresh = near_thresh and gap_secs > 3600
+                charged = (is_charging or level_rose or near_thresh) and not level_dropped
+            else:
+                charged = is_charging
+
             anchor_pt = {
                 "ts": cutoff,
                 "capacity_pct": anchor_row["capacity_pct"],
-                "power_w": None,   # don't draw power for synthetic point
-                "charging": is_charging,
+                "power_w": None,
+                "charging": charged,
                 "gap": False,
             }
             self._history_data.insert(0, anchor_pt)
