@@ -167,9 +167,7 @@ def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
         dt = datetime.fromtimestamp(ts_val)
         if hours_window >= 168:    # 7d — weekday + date
             lbl = dt.strftime("%a %-d/%-m")
-        elif hours_window >= 24:   # 24h / 48h — weekday + time so day boundary is clear
-            lbl = dt.strftime("%a %-H:%M")
-        else:
+        else:                      # 24h / 48h — time only
             lbl = dt.strftime("%-H:%M")
         xb, yb, tw, th = cr.text_extents(lbl)[:4]
         cr.move_to(x - tw / 2, height - PAD_B + 14)
@@ -457,6 +455,14 @@ class VoltaireWindow(Adw.ApplicationWindow):
         ).fetchall()
 
         self._history_data = _parse_rows(rows, charge_end)
+
+        # X-axis: start at first actual data point (not the query cutoff),
+        # so data always fills the chart rather than leaving a misleading empty gap.
+        # The window buttons still control how far back we query.
+        if self._history_data:
+            self._history_t_min = self._history_data[0]["ts"].timestamp()
+        else:
+            self._history_t_min = cutoff.timestamp()
 
         # Compute power y-max (round up to nearest 2W, minimum 10W)
         power_vals = [p["power_w"] for p in self._history_data
