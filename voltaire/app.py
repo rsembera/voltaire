@@ -18,7 +18,7 @@ COL_CHRG   = (0.180, 0.757, 0.494)   # #2ec27e green – charging
 COL_POWER  = (0.902, 0.380, 0.000)   # #e66100 orange
 ALPHA_FILL = 0.18
 
-PAD_L, PAD_R, PAD_T, PAD_B = 58, 16, 12, 32   # chart margins
+PAD_L, PAD_R, PAD_T, PAD_B = 58, 16, 12, 36   # chart margins
 
 
 def _parse_rows(rows, charge_end=100):
@@ -159,15 +159,17 @@ def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
     # Format depends on window: ≤48h → H:MM, 7d → "Mon\n4/7" style
     cr.set_font_size(10)
     cr.set_source_rgba(txt_r, txt_g, txt_b, 0.7)
-    n_ticks = 6
+    n_ticks = 7 if hours_window >= 168 else 6
     for i in range(n_ticks + 1):
         frac = i / n_ticks
         ts_val = t_min + frac * t_span
         x = PAD_L + frac * plot_w
         dt = datetime.fromtimestamp(ts_val)
-        if hours_window >= 168:   # 7d — show weekday + date
+        if hours_window >= 168:    # 7d — weekday + date
             lbl = dt.strftime("%a %-d/%-m")
-        else:                     # 24h / 48h — show time
+        elif hours_window >= 24:   # 24h / 48h — weekday + time so day boundary is clear
+            lbl = dt.strftime("%a %-H:%M")
+        else:
             lbl = dt.strftime("%-H:%M")
         xb, yb, tw, th = cr.text_extents(lbl)[:4]
         cr.move_to(x - tw / 2, height - PAD_B + 14)
