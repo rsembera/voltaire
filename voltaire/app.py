@@ -60,7 +60,8 @@ def _parse_rows(rows, charge_end=100):
 
 
 def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
-                dark, get_color, get_value, show_fill=True):
+                dark, get_color, get_value, show_fill=True,
+                t_min_override=None, t_max_override=None):
     """Generic Cairo chart painter. data is list of dicts with 'ts' and a value key."""
     if not data:
         return
@@ -72,8 +73,10 @@ def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
     plot_w = width  - PAD_L - PAD_R
     plot_h = height - PAD_T - PAD_B
 
-    t_min = data[0]["ts"].timestamp()
-    t_max = data[-1]["ts"].timestamp()
+    # Use the full window span for the axis, not just the data extent.
+    # This ensures 24h/48h/7d views always show the correct time range.
+    t_min = t_min_override if t_min_override is not None else data[0]["ts"].timestamp()
+    t_max = t_max_override if t_max_override is not None else data[-1]["ts"].timestamp()
     t_span = t_max - t_min or 1.0
     v_span = y_max - y_min or 1.0
 
@@ -338,8 +341,11 @@ class VoltaireWindow(Adw.ApplicationWindow):
     # ------------------------------------------------------------------
     def _build_history(self):
         self.history_window = "24h"
-        self._history_data = []       # parsed rows for current window
+        self._history_data = []
         self._history_power_max = 1.0
+        now = datetime.now()
+        self._history_t_max = now.timestamp()
+        self._history_t_min = (now - timedelta(hours=24)).timestamp()
 
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.stack.add_titled(page, "history", "History")
@@ -429,7 +435,10 @@ class VoltaireWindow(Adw.ApplicationWindow):
     def _load_history_data(self):
         """Query DB, filter to current window, store, and queue redraws."""
         hours = {"24h": 24, "48h": 48, "7d": 168}[self.history_window]
-        cutoff = datetime.now() - timedelta(hours=hours)
+        now = datetime.now()
+        cutoff = now - timedelta(hours=hours)
+        self._history_t_min = cutoff.timestamp()
+        self._history_t_max = now.timestamp()
 
         bat = read_battery()
         charge_end = bat.get("charge_end_threshold") or 100
@@ -468,27 +477,27 @@ class VoltaireWindow(Adw.ApplicationWindow):
         return Adw.StyleManager.get_default().get_dark()
 
     def _draw_level_chart(self, area, cr, width, height):
-        data = self._history_data
-        dark = self._is_dark()
         _draw_chart(
-            cr, width, height, data,
+            cr, width, height, self._history_data,
             y_min=0, y_max=100, y_label="%",
-            dark=dark,
+            dark=self._is_dark(),
             get_color=lambda pt: COL_CHRG if pt["charging"] else COL_BATT,
             get_value=lambda pt: pt["capacity_pct"],
             show_fill=True,
+            t_min_override=self._history_t_min,
+            t_max_override=self._history_t_max,
         )
 
     def _draw_power_chart(self, area, cr, width, height):
-        data = self._history_data
-        dark = self._is_dark()
         _draw_chart(
-            cr, width, height, data,
+            cr, width, height, self._history_data,
             y_min=0, y_max=self._history_power_max, y_label="W",
-            dark=dark,
+            dark=self._is_dark(),
             get_color=lambda pt: COL_POWER,
             get_value=lambda pt: pt["power_w"],
             show_fill=True,
+            t_min_override=self._history_t_min,
+            t_max_override=self._history_t_max,
         )
 
     # ------------------------------------------------------------------
