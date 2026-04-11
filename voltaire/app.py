@@ -238,13 +238,12 @@ class VoltaireWindow(Adw.ApplicationWindow):
             style_manager.connect("notify::dark", self._on_theme_changed)
             # Small delay to ensure Chart.js is fully initialized
             GLib.timeout_add(500, self._refresh_history_data)
-            # Set up periodic refresh — only when History tab is visible
+            # Set up periodic refresh
             GLib.timeout_add_seconds(60, self._periodic_history_refresh)
 
     def _periodic_history_refresh(self):
-        """Only refresh history charts when the History tab is active."""
-        if self.stack.get_visible_child_name() == "history":
-            self._refresh_history_data()
+        """Refresh history data periodically."""
+        self._refresh_history_data()
         return True  # Keep the timer running
 
     def _on_theme_changed(self, style_manager, pspec):
