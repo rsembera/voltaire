@@ -18,7 +18,7 @@ COL_CHRG   = (0.180, 0.757, 0.494)   # #2ec27e green – charging
 COL_POWER  = (0.902, 0.380, 0.000)   # #e66100 orange
 ALPHA_FILL = 0.18
 
-PAD_L, PAD_R, PAD_T, PAD_B = 48, 16, 12, 32   # chart margins
+PAD_L, PAD_R, PAD_T, PAD_B = 58, 16, 12, 32   # chart margins
 
 
 def _parse_rows(rows, charge_end=100):
@@ -61,20 +61,17 @@ def _parse_rows(rows, charge_end=100):
 
 def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
                 dark, get_color, get_value, show_fill=True,
-                t_min_override=None, t_max_override=None):
+                t_min_override=None, t_max_override=None, hours_window=24):
     """Generic Cairo chart painter. data is list of dicts with 'ts' and a value key."""
     if not data:
         return
 
-    # Background is transparent — nothing to clear.
     txt_r, txt_g, txt_b = (0.8, 0.8, 0.8) if dark else (0.3, 0.3, 0.3)
     grid_a = 0.15 if dark else 0.10
 
     plot_w = width  - PAD_L - PAD_R
     plot_h = height - PAD_T - PAD_B
 
-    # Use the full window span for the axis, not just the data extent.
-    # This ensures 24h/48h/7d views always show the correct time range.
     t_min = t_min_override if t_min_override is not None else data[0]["ts"].timestamp()
     t_max = t_max_override if t_max_override is not None else data[-1]["ts"].timestamp()
     t_span = t_max - t_min or 1.0
@@ -86,7 +83,60 @@ def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
     def ty(v):
         return PAD_T + (1.0 - (v - y_min) / v_span) * plot_h
 
-    # --- grid lines & y-axis labels ---
+    # Clip drawing to the plot area so nothing bleeds into the y-axis margin
+    cr.save()
+    cr.rectangle(PAD_L, PAD_T, plot_w, plot_h + 1)
+    cr.clip()
+
+    # --- data line (segmented by charging colour) ---
+    def _seg_color(pt):
+        r, g, b = get_color(pt)
+        return (r, g, b)
+
+    segments = []
+    cur_col = None
+    cur_pts = []
+    for pt in data:
+        v = get_value(pt)
+        if v is None:
+            if cur_pts:
+                segments.append((cur_col, cur_pts))
+            cur_pts = []
+            cur_col = None
+            continue
+        col = _seg_color(pt)
+        x, y = tx(pt["ts"]), ty(v)
+        if col != cur_col:
+            if cur_pts:
+                segments.append((cur_col, cur_pts))
+                cur_pts = [cur_pts[-1]]
+            cur_col = col
+        cur_pts.append((x, y))
+    if cur_pts:
+        segments.append((cur_col, cur_pts))
+
+    for col, pts in segments:
+        if len(pts) < 2:
+            continue
+        r, g, b = col
+        if show_fill:
+            cr.set_source_rgba(r, g, b, ALPHA_FILL)
+            cr.move_to(pts[0][0], ty(y_min))
+            for px, py in pts:
+                cr.line_to(px, py)
+            cr.line_to(pts[-1][0], ty(y_min))
+            cr.close_path()
+            cr.fill()
+        cr.set_source_rgba(r, g, b, 0.9)
+        cr.set_line_width(2.0)
+        cr.move_to(*pts[0])
+        for px, py in pts[1:]:
+            cr.line_to(px, py)
+        cr.stroke()
+
+    cr.restore()  # end clip
+
+    # --- grid lines & y-axis labels (drawn after restore, outside clip) ---
     cr.set_source_rgba(txt_r, txt_g, txt_b, grid_a)
     cr.set_line_width(1.0)
     n_grid = 5
@@ -106,6 +156,7 @@ def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
         cr.set_source_rgba(txt_r, txt_g, txt_b, grid_a)
 
     # --- x-axis time labels ---
+    # Format depends on window: ≤48h → H:MM, 7d → "Mon\n4/7" style
     cr.set_font_size(10)
     cr.set_source_rgba(txt_r, txt_g, txt_b, 0.7)
     n_ticks = 6
@@ -113,62 +164,14 @@ def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
         frac = i / n_ticks
         ts_val = t_min + frac * t_span
         x = PAD_L + frac * plot_w
-        lbl = datetime.fromtimestamp(ts_val).strftime("%-H:%M")
+        dt = datetime.fromtimestamp(ts_val)
+        if hours_window >= 168:   # 7d — show weekday + date
+            lbl = dt.strftime("%a %-d/%-m")
+        else:                     # 24h / 48h — show time
+            lbl = dt.strftime("%-H:%M")
         xb, yb, tw, th = cr.text_extents(lbl)[:4]
         cr.move_to(x - tw / 2, height - PAD_B + 14)
         cr.show_text(lbl)
-
-    # --- data line (segmented by charging colour) ---
-    # Build segments: list of (color, [(x,y), ...])
-    # A gap point (power_w is None and gap==True) breaks the line.
-    def _seg_color(pt):
-        r, g, b = get_color(pt)
-        return (r, g, b)
-
-    segments = []
-    cur_col = None
-    cur_pts = []
-    for pt in data:
-        v = get_value(pt)
-        # Break the line only when the value itself is None (e.g. power_w at gap sentinels).
-        # Gap sentinels on the level chart have a valid capacity_pct, so we draw through them.
-        if v is None:
-            if cur_pts:
-                segments.append((cur_col, cur_pts))
-            cur_pts = []
-            cur_col = None
-            continue
-        col = _seg_color(pt)
-        x, y = tx(pt["ts"]), ty(v)
-        if col != cur_col:
-            if cur_pts:
-                # carry last point into new segment for continuity
-                segments.append((cur_col, cur_pts))
-                cur_pts = [cur_pts[-1]]
-            cur_col = col
-        cur_pts.append((x, y))
-    if cur_pts:
-        segments.append((cur_col, cur_pts))
-
-    # Draw fill then stroke for each segment
-    for col, pts in segments:
-        if len(pts) < 2:
-            continue
-        r, g, b = col
-        if show_fill:
-            cr.set_source_rgba(r, g, b, ALPHA_FILL)
-            cr.move_to(pts[0][0], ty(y_min))
-            for px, py in pts:
-                cr.line_to(px, py)
-            cr.line_to(pts[-1][0], ty(y_min))
-            cr.close_path()
-            cr.fill()
-        cr.set_source_rgba(r, g, b, 0.9)
-        cr.set_line_width(2.0)
-        cr.move_to(*pts[0])
-        for px, py in pts[1:]:
-            cr.line_to(px, py)
-        cr.stroke()
 
     # --- y-axis unit label (rotated) ---
     cr.save()
@@ -477,6 +480,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         return Adw.StyleManager.get_default().get_dark()
 
     def _draw_level_chart(self, area, cr, width, height):
+        hours = {"24h": 24, "48h": 48, "7d": 168}[self.history_window]
         _draw_chart(
             cr, width, height, self._history_data,
             y_min=0, y_max=100, y_label="%",
@@ -486,9 +490,11 @@ class VoltaireWindow(Adw.ApplicationWindow):
             show_fill=True,
             t_min_override=self._history_t_min,
             t_max_override=self._history_t_max,
+            hours_window=hours,
         )
 
     def _draw_power_chart(self, area, cr, width, height):
+        hours = {"24h": 24, "48h": 48, "7d": 168}[self.history_window]
         _draw_chart(
             cr, width, height, self._history_data,
             y_min=0, y_max=self._history_power_max, y_label="W",
@@ -498,6 +504,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
             show_fill=True,
             t_min_override=self._history_t_min,
             t_max_override=self._history_t_max,
+            hours_window=hours,
         )
 
     # ------------------------------------------------------------------
