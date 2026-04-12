@@ -380,25 +380,19 @@ class VoltaireWindow(Adw.ApplicationWindow):
             self._hist_btns[val] = btn
         header_row.set_center_widget(btn_box)
 
-        # Right: "On Battery" legend item
-        on_batt = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        on_batt_swatch = Gtk.Label()
-        on_batt_swatch.set_markup('<span background="#3584e4">  </span>')
-        on_batt.append(on_batt_swatch)
-        on_batt.append(Gtk.Label(label="On Battery"))
-        header_row.set_end_widget(on_batt)
-
-        # Second row: "Charging" aligned under "On Battery" (hard right, same margin)
-        row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        row2.set_halign(Gtk.Align.END)
-        row2.set_margin_bottom(8)
-        row2.set_margin_end(12)
-        row2.set_spacing(4)
-        page.append(row2)
-        chrg_swatch = Gtk.Label()
-        chrg_swatch.set_markup('<span background="#2ec27e">  </span>')
-        row2.append(chrg_swatch)
-        row2.append(Gtk.Label(label="Charging"))
+        # Right: legend in a Grid so swatches and labels align vertically
+        legend_grid = Gtk.Grid()
+        legend_grid.set_column_spacing(4)
+        legend_grid.set_row_spacing(2)
+        for row_i, (color_css, text) in enumerate([("#3584e4", "On Battery"), ("#2ec27e", "Charging")]):
+            swatch = Gtk.Label()
+            swatch.set_markup(f'<span background="{color_css}">  </span>')
+            swatch.set_halign(Gtk.Align.END)
+            label = Gtk.Label(label=text)
+            label.set_halign(Gtk.Align.START)
+            legend_grid.attach(swatch, 0, row_i, 1, 1)
+            legend_grid.attach(label,  1, row_i, 1, 1)
+        header_row.set_end_widget(legend_grid)
         scroll = Gtk.ScrolledWindow()
         scroll.set_vexpand(True)
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
