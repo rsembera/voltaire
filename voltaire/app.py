@@ -380,18 +380,26 @@ class VoltaireWindow(Adw.ApplicationWindow):
             self._hist_btns[val] = btn
         header_row.set_center_widget(btn_box)
 
-        # Right: legend
-        legend_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        for color_css, text in [("#3584e4", "On Battery"), ("#2ec27e", "Charging")]:
-            item = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-            swatch = Gtk.Label()
-            swatch.set_markup(f'<span background="{color_css}">  </span>')
-            item.append(swatch)
-            item.append(Gtk.Label(label=text))
-            legend_box.append(item)
-        header_row.set_end_widget(legend_box)
+        # Right: "On Battery" legend item
+        on_batt = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        on_batt_swatch = Gtk.Label()
+        on_batt_swatch.set_markup('<span background="#3584e4">  </span>')
+        on_batt.append(on_batt_swatch)
+        on_batt.append(Gtk.Label(label="On Battery"))
+        header_row.set_end_widget(on_batt)
 
-        # --- scrollable chart area ---
+        # Second row: "Charging" hard right
+        row2 = Gtk.CenterBox()
+        row2.set_margin_bottom(8)
+        row2.set_margin_start(12)
+        row2.set_margin_end(12)
+        page.append(row2)
+        chrg = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        chrg_swatch = Gtk.Label()
+        chrg_swatch.set_markup('<span background="#2ec27e">  </span>')
+        chrg.append(chrg_swatch)
+        chrg.append(Gtk.Label(label="Charging"))
+        row2.set_end_widget(chrg)
         scroll = Gtk.ScrolledWindow()
         scroll.set_vexpand(True)
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
