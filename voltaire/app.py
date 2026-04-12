@@ -279,7 +279,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         clamp.set_margin_start(12); clamp.set_margin_end(12)
         scroll.set_child(clamp)
 
-        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         clamp.set_child(inner)
 
         self.pct_label = Gtk.Label()
