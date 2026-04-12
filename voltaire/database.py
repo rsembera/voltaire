@@ -57,9 +57,3 @@ def init_db(conn):
     """)
     conn.commit()
 
-    # Migrations — add columns that may not exist yet
-    try:
-        conn.execute("ALTER TABLE battery_log ADD COLUMN ac_online INTEGER")
-        conn.commit()
-    except Exception:
-        pass  # Column already exists — expected on any DB initialised after v0.1.0
