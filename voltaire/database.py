@@ -21,6 +21,8 @@ def get_connection(db_path=None):
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
+
+
 def init_db(conn):
     """Create all tables if they don't exist."""
     conn.executescript("""
