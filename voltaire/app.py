@@ -282,7 +282,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
         self.pct_label = Gtk.Label()
         self.pct_label.add_css_class("title-1")
-        self.pct_label.set_markup("<span size='72000'>—%</span>")
+        self.pct_label.set_markup("<span size='48000'>—%</span>")
         inner.append(self.pct_label)
 
         self.status_label = Gtk.Label(label="—")
@@ -585,7 +585,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
         self.health_label = Gtk.Label()
         self.health_label.add_css_class("title-1")
-        self.health_label.set_markup("<span size='72000'>—%</span>")
+        self.health_label.set_markup("<span size='48000'>—%</span>")
         inner.append(self.health_label)
 
         self.health_desc = Gtk.Label(label="Battery Health")
@@ -730,7 +730,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
             return True
 
         pct = bat["capacity_pct"]
-        self.pct_label.set_markup(f"<span size='72000'>{pct}%</span>")
+        self.pct_label.set_markup(f"<span size='48000'>{pct}%</span>")
 
         status = bat["status"] or "Unknown"
         self.status_label.set_label(status)
@@ -766,7 +766,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
         if bat["energy_full_uwh"] and bat["energy_full_design_uwh"]:
             health = bat["energy_full_uwh"] / bat["energy_full_design_uwh"] * 100
-            self.health_label.set_markup(f"<span size='72000'>{health:.1f}%</span>")
+            self.health_label.set_markup(f"<span size='48000'>{health:.1f}%</span>")
 
         if bat["energy_full_design_uwh"]:
             self.design_cap_suffix.set_label(f"{bat['energy_full_design_uwh']/1_000_000:.1f} Wh")
