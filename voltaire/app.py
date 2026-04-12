@@ -810,12 +810,21 @@ class VoltaireWindow(Adw.ApplicationWindow):
                 (last_charged["timestamp"],)).fetchall()
 
             if len(session_rows) >= 2:
-                awake_seconds = 0
+                # Compute awake time as total elapsed time minus suspend gaps.
+                # This is robust to daemon restarts: a gap > 150s between consecutive
+                # readings means the daemon was dead or the system was suspended —
+                # either way that time shouldn't count as "on battery draining".
+                t_first = datetime.fromisoformat(session_rows[0]["timestamp"])
+                t_last  = datetime.fromisoformat(session_rows[-1]["timestamp"])
+                total_seconds = (t_last - t_first).total_seconds()
+                suspended_seconds = 0
                 for i in range(1, len(session_rows)):
                     t1 = datetime.fromisoformat(session_rows[i-1]["timestamp"])
                     t2 = datetime.fromisoformat(session_rows[i]["timestamp"])
-                    if (t2 - t1).total_seconds() < 150:
-                        awake_seconds += (t2 - t1).total_seconds()
+                    gap = (t2 - t1).total_seconds()
+                    if gap > 150:
+                        suspended_seconds += gap
+                awake_seconds = total_seconds - suspended_seconds
                 awake_hours = awake_seconds / 3600
                 drain = session_rows[0]["capacity_pct"] - session_rows[-1]["capacity_pct"]
                 if awake_hours > 0.05 and drain > 0:
