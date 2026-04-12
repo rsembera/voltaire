@@ -18,7 +18,7 @@ COL_CHRG   = (0.180, 0.757, 0.494)   # #2ec27e green – charging
 COL_POWER  = (0.902, 0.380, 0.000)   # #e66100 orange
 ALPHA_FILL = 0.18
 
-PAD_L, PAD_R, PAD_T, PAD_B = 58, 16, 12, 36   # chart margins
+PAD_L, PAD_R, PAD_T, PAD_B = 58, 48, 12, 36   # chart margins
 
 
 def _parse_rows(rows, charge_end=100):
@@ -224,6 +224,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         GLib.timeout_add_seconds(60, self._update_processes)
 
         self.stack.connect("notify::visible-child", self._on_tab_changed)
+        # Refresh history when window is restored from minimise or brought back into focus
         self.connect("notify::is-active", self._on_window_active)
 
     # ------------------------------------------------------------------
@@ -234,6 +235,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
             self._load_history_data()
 
     def _on_window_active(self, window, pspec):
+        # Only refresh when gaining focus, not losing it
         if self.is_active() and self.stack.get_visible_child_name() == "history":
             self._load_history_data()
 
@@ -354,43 +356,40 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self.stack.add_titled(page, "history", "History")
         self.stack.get_page(page).set_icon_name("document-open-recent-symbolic")
 
-        # --- toolbar ---
-        toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        toolbar.set_margin_top(12); toolbar.set_margin_bottom(6)
-        toolbar.set_margin_start(12); toolbar.set_margin_end(12)
-        toolbar.set_halign(Gtk.Align.CENTER)
-        page.append(toolbar)
+        # --- single header row: [buttons left] [legend centre] [timestamp right] ---
+        header_row = Gtk.CenterBox()
+        header_row.set_margin_top(10)
+        header_row.set_margin_bottom(8)
+        header_row.set_margin_start(12)
+        header_row.set_margin_end(12)
+        page.append(header_row)
 
+        # Left: window buttons
+        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         self._hist_btns = {}
         for lbl, val in [("24 h", "24h"), ("48 h", "48h"), ("7 d", "7d")]:
             btn = Gtk.ToggleButton(label=lbl)
             btn.set_active(val == "24h")
             btn.connect("toggled", self._on_hist_window_toggled, val)
-            toolbar.append(btn)
+            btn_box.append(btn)
             self._hist_btns[val] = btn
+        header_row.set_start_widget(btn_box)
 
-        refresh_btn = Gtk.Button(label="↻")
-        refresh_btn.set_tooltip_text("Refresh")
-        refresh_btn.connect("clicked", lambda _: self._load_history_data())
-        toolbar.append(refresh_btn)
-
-        # --- legend + timestamp row ---
-        legend_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
-        legend_row.set_halign(Gtk.Align.CENTER)
-        legend_row.set_margin_bottom(6)
-        page.append(legend_row)
+        # Centre: legend
+        legend_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         for color_css, text in [("#3584e4", "On Battery"), ("#2ec27e", "Charging")]:
-            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-            swatch = Gtk.Label(label="  ")
+            item = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            swatch = Gtk.Label()
             swatch.set_markup(f'<span background="{color_css}">  </span>')
-            row.append(swatch)
-            row.append(Gtk.Label(label=text))
-            legend_row.append(row)
+            item.append(swatch)
+            item.append(Gtk.Label(label=text))
+            legend_box.append(item)
+        header_row.set_center_widget(legend_box)
 
+        # Right: latest timestamp
         self._hist_timestamp = Gtk.Label(label="")
         self._hist_timestamp.add_css_class("dim-label")
-        self._hist_timestamp.set_margin_start(12)
-        legend_row.append(self._hist_timestamp)
+        header_row.set_end_widget(self._hist_timestamp)
 
         # --- scrollable chart area ---
         scroll = Gtk.ScrolledWindow()
