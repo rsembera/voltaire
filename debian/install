@@ -1,0 +1,10 @@
+voltaire/app.py usr/lib/python3/dist-packages/voltaire/
+voltaire/daemon.py usr/lib/python3/dist-packages/voltaire/
+voltaire/database.py usr/lib/python3/dist-packages/voltaire/
+voltaire/reader.py usr/lib/python3/dist-packages/voltaire/
+voltaire/__init__.py usr/lib/python3/dist-packages/voltaire/
+bin/voltaire usr/bin/
+bin/voltaire-daemon usr/bin/
+voltaire-daemon.service usr/lib/systemd/user/
+voltaire.desktop usr/share/applications/
+data/icons/voltaire.png usr/share/icons/hicolor/256x256/apps/

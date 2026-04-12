@@ -1,0 +1,25 @@
+Source: voltaire
+Section: utils
+Priority: optional
+Maintainer: Richard Sembera <richard@lightinextension.ca>
+Build-Depends: debhelper-compat (= 13), dh-python, python3-all
+Standards-Version: 4.6.2
+Homepage: https://edgecaseequalizer.ca
+Rules-Requires-Root: no
+
+Package: voltaire
+Architecture: all
+Depends: ${python3:Depends}, ${misc:Depends},
+ python3-gi,
+ gir1.2-gtk-4.0,
+ gir1.2-adw-1,
+ gir1.2-glib-2.0,
+ python3-sqlite3
+Description: Lightweight battery hub for Linux
+ Voltaire is a GTK4/Libadwaita battery monitoring application for Linux.
+ It provides a live dashboard of battery status, historical charge and
+ power-draw charts, battery health tracking, and a view of top CPU
+ consumers as a proxy for battery impact.
+ .
+ Data is collected by a systemd user service and stored locally in SQLite.
+ No cloud services, no heavy dependencies.

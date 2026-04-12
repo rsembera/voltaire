@@ -92,21 +92,24 @@ Voltaire is a battery hub with four views:
 
 ## Installation
 
+### From .deb package (recommended)
+
 ```bash
-# Clone
+sudo dpkg -i voltaire_1.0.0_all.deb
+sudo apt-get install -f   # install any missing dependencies
+systemctl --user enable --now voltaire-daemon.service
+```
+
+### From source
+
+```bash
 git clone https://github.com/rsembera/voltaire.git
 cd voltaire
 
-# Install the daemon
-cp voltaire-daemon.service ~/.config/systemd/user/
-systemctl --user daemon-reload
+# Start the daemon
 systemctl --user enable --now voltaire-daemon.service
 
-# Install desktop entry (optional)
-cp voltaire.desktop ~/.local/share/applications/
-update-desktop-database ~/.local/share/applications/
-
-# Run
+# Run the app
 python3 -m voltaire.app
 ```
 
@@ -135,7 +138,7 @@ python3 -m voltaire.app
 
 ### Future
 
-- **Packaging** — `.deb` package, possibly Flatpak
+- **Packaging** — `.deb` package structure in place; binary release pending
 - **Notifications** — low battery warnings, fully charged alerts
 - **CSV export** — export history data for external analysis
 - **Long-term health tracking** — graph battery capacity degradation over weeks/months

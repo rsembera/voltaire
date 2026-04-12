@@ -1,0 +1,13 @@
+voltaire (1.0.0) stable; urgency=medium
+
+  * Initial public release.
+  * Native GTK4/Libadwaita UI with Cairo charts — no WebKit, zero idle CPU.
+  * Dashboard: live battery stats, power draw, time remaining, drain rates.
+  * History: 24h/48h/7d battery level and power draw charts with
+    charging/discharging colour coding and suspend gap handling.
+  * Health: design capacity, current full capacity, cycle count, voltage.
+  * Processes: top CPU consumers as battery impact proxy (1h/24h windows).
+  * Data collection daemon as systemd user service (60s interval).
+  * SQLite database with WAL mode, 30-day auto-pruning.
+
+ -- Richard Sembera <richard@lightinextension.ca>  Sun, 12 Apr 2026 11:00:00 -0400

@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "voltaire"
+version = "1.0.0"
+description = "A lightweight battery hub for Linux"
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+authors = [{ name = "Richard Sembera", email = "richard@lightinextension.ca" }]
+requires-python = ">=3.11"
+keywords = ["battery", "gtk4", "linux", "libadwaita", "thinkpad"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: X11 Applications :: GTK",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+]
+
+# GTK4/Libadwaita are system packages — not installable via pip
+# List them here as documentation only
+dependencies = []
+
+[project.scripts]
+voltaire = "voltaire.app:main"
+voltaire-daemon = "voltaire.daemon:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["voltaire*"]

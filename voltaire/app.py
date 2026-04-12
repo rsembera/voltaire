@@ -2,6 +2,7 @@
 
 import sys
 import math
+import logging
 from datetime import datetime, timedelta
 import gi
 
@@ -11,6 +12,8 @@ gi.require_version("Adw", "1")
 from gi.repository import Gtk, Adw, GLib, Gdk
 from voltaire.reader import read_battery, BAT_PATH
 from voltaire.database import get_connection, init_db
+
+log = logging.getLogger(__name__)
 
 # Chart colours (GNOME palette)
 COL_BATT   = (0.208, 0.518, 0.894)   # #3584e4 blue  – discharging
@@ -48,7 +51,7 @@ def _parse_rows(rows, charge_end=100):
                                  "capacity_pct": resume_cap, "power_w": None,
                                  "charging": was_charging, "gap": True})
             except ValueError:
-                pass
+                log.warning("Malformed timestamp in battery_log: %r or %r", prev_ts, ts)
         prev_ts = ts
         ac = row["ac_online"]
         is_charging = (ac == 1) if ac is not None else (row["status"] == "Charging")
@@ -166,9 +169,9 @@ def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
         x = PAD_L + frac * plot_w
         dt = datetime.fromtimestamp(ts_val)
         if hours_window >= 168:    # 7d — weekday + date
-            lbl = dt.strftime("%a %-d/%-m")
+            lbl = f"{dt.strftime('%a')} {dt.day}/{dt.month}"
         else:                      # 24h / 48h — time only
-            lbl = dt.strftime("%-H:%M")
+            lbl = f"{dt.hour}:{dt.minute:02d}"
         xb, yb, tw, th = cr.text_extents(lbl)[:4]
         cr.move_to(x - tw / 2, height - PAD_B + 14)
         cr.show_text(lbl)
@@ -528,7 +531,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         if self._history_data:
             latest = self._history_data[-1]["ts"]
             self._hist_timestamp.set_label(
-                f"Latest: {latest.strftime('%-H:%M')}")
+                f"Latest: {latest.hour}:{latest.minute:02d}")
         else:
             self._hist_timestamp.set_label("No data")
 
