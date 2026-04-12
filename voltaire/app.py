@@ -364,18 +364,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         header_row.set_margin_end(12)
         page.append(header_row)
 
-        # Left: window buttons
-        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        self._hist_btns = {}
-        for lbl, val in [("24 h", "24h"), ("48 h", "48h"), ("7 d", "7d")]:
-            btn = Gtk.ToggleButton(label=lbl)
-            btn.set_active(val == "24h")
-            btn.connect("toggled", self._on_hist_window_toggled, val)
-            btn_box.append(btn)
-            self._hist_btns[val] = btn
-        header_row.set_start_widget(btn_box)
-
-        # Centre: legend
+        # Left: legend
         legend_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         for color_css, text in [("#3584e4", "On Battery"), ("#2ec27e", "Charging")]:
             item = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
@@ -384,7 +373,18 @@ class VoltaireWindow(Adw.ApplicationWindow):
             item.append(swatch)
             item.append(Gtk.Label(label=text))
             legend_box.append(item)
-        header_row.set_center_widget(legend_box)
+        header_row.set_start_widget(legend_box)
+
+        # Centre: window buttons
+        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self._hist_btns = {}
+        for lbl, val in [("24 h", "24h"), ("48 h", "48h"), ("7 d", "7d")]:
+            btn = Gtk.ToggleButton(label=lbl)
+            btn.set_active(val == "24h")
+            btn.connect("toggled", self._on_hist_window_toggled, val)
+            btn_box.append(btn)
+            self._hist_btns[val] = btn
+        header_row.set_center_widget(btn_box)
 
         # Right: latest timestamp
         self._hist_timestamp = Gtk.Label(label="")
