@@ -19,6 +19,8 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 - Custom app icon, GNOME desktop integration
 - Launched from GNOME app list, `voltaire.sh`, or `voltaire` command
 - Zero idle CPU — history charts draw only on demand, no background rendering
+- History header: legend and latest-data timestamp in a clean single-row layout
+- Auto-refreshes history on tab switch and window focus
 
 ## Philosophy
 
