@@ -364,16 +364,10 @@ class VoltaireWindow(Adw.ApplicationWindow):
         header_row.set_margin_end(12)
         page.append(header_row)
 
-        # Left: legend
-        legend_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        for color_css, text in [("#3584e4", "On Battery"), ("#2ec27e", "Charging")]:
-            item = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-            swatch = Gtk.Label()
-            swatch.set_markup(f'<span background="{color_css}">  </span>')
-            item.append(swatch)
-            item.append(Gtk.Label(label=text))
-            legend_box.append(item)
-        header_row.set_start_widget(legend_box)
+        # Left: latest timestamp
+        self._hist_timestamp = Gtk.Label(label="")
+        self._hist_timestamp.add_css_class("dim-label")
+        header_row.set_start_widget(self._hist_timestamp)
 
         # Centre: window buttons
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
@@ -386,10 +380,16 @@ class VoltaireWindow(Adw.ApplicationWindow):
             self._hist_btns[val] = btn
         header_row.set_center_widget(btn_box)
 
-        # Right: latest timestamp
-        self._hist_timestamp = Gtk.Label(label="")
-        self._hist_timestamp.add_css_class("dim-label")
-        header_row.set_end_widget(self._hist_timestamp)
+        # Right: legend
+        legend_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        for color_css, text in [("#3584e4", "On Battery"), ("#2ec27e", "Charging")]:
+            item = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            swatch = Gtk.Label()
+            swatch.set_markup(f'<span background="{color_css}">  </span>')
+            item.append(swatch)
+            item.append(Gtk.Label(label=text))
+            legend_box.append(item)
+        header_row.set_end_widget(legend_box)
 
         # --- scrollable chart area ---
         scroll = Gtk.ScrolledWindow()
