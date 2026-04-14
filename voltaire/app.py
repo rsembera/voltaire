@@ -127,7 +127,14 @@ def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
             continue
         r, g, b = col
         if is_gap:
-            # Dashed line, no fill — signals "no data, this is inferred"
+            # Dashed line + faint fill — signals "no data, this is inferred"
+            cr.set_source_rgba(r, g, b, 0.07)
+            cr.move_to(pts[0][0], ty(y_min))
+            for px, py in pts:
+                cr.line_to(px, py)
+            cr.line_to(pts[-1][0], ty(y_min))
+            cr.close_path()
+            cr.fill()
             cr.set_dash([6.0, 4.0], 0)
             cr.set_source_rgba(r, g, b, 0.5)
             cr.set_line_width(1.5)
@@ -135,7 +142,7 @@ def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
             for px, py in pts[1:]:
                 cr.line_to(px, py)
             cr.stroke()
-            cr.set_dash([], 0)  # reset to solid
+            cr.set_dash([], 0)
         else:
             if show_fill:
                 cr.set_source_rgba(r, g, b, ALPHA_FILL)
