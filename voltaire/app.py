@@ -99,43 +99,58 @@ def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
     segments = []
     cur_col = None
     cur_pts = []
+    cur_gap = False
     for pt in data:
         v = get_value(pt)
         if v is None:
             if cur_pts:
-                segments.append((cur_col, cur_pts))
+                segments.append((cur_col, cur_pts, cur_gap))
             cur_pts = []
             cur_col = None
+            cur_gap = False
             continue
         col = _seg_color(pt)
+        is_gap = pt.get("gap", False)
         x, y = tx(pt["ts"]), ty(v)
-        if col != cur_col:
+        if col != cur_col or is_gap != cur_gap:
             if cur_pts:
-                segments.append((cur_col, cur_pts))
+                segments.append((cur_col, cur_pts, cur_gap))
                 cur_pts = [cur_pts[-1]]
             cur_col = col
+            cur_gap = is_gap
         cur_pts.append((x, y))
     if cur_pts:
-        segments.append((cur_col, cur_pts))
+        segments.append((cur_col, cur_pts, cur_gap))
 
-    for col, pts in segments:
+    for col, pts, is_gap in segments:
         if len(pts) < 2:
             continue
         r, g, b = col
-        if show_fill:
-            cr.set_source_rgba(r, g, b, ALPHA_FILL)
-            cr.move_to(pts[0][0], ty(y_min))
-            for px, py in pts:
+        if is_gap:
+            # Dashed line, no fill — signals "no data, this is inferred"
+            cr.set_dash([6.0, 4.0], 0)
+            cr.set_source_rgba(r, g, b, 0.5)
+            cr.set_line_width(1.5)
+            cr.move_to(*pts[0])
+            for px, py in pts[1:]:
                 cr.line_to(px, py)
-            cr.line_to(pts[-1][0], ty(y_min))
-            cr.close_path()
-            cr.fill()
-        cr.set_source_rgba(r, g, b, 0.9)
-        cr.set_line_width(2.0)
-        cr.move_to(*pts[0])
-        for px, py in pts[1:]:
-            cr.line_to(px, py)
-        cr.stroke()
+            cr.stroke()
+            cr.set_dash([], 0)  # reset to solid
+        else:
+            if show_fill:
+                cr.set_source_rgba(r, g, b, ALPHA_FILL)
+                cr.move_to(pts[0][0], ty(y_min))
+                for px, py in pts:
+                    cr.line_to(px, py)
+                cr.line_to(pts[-1][0], ty(y_min))
+                cr.close_path()
+                cr.fill()
+            cr.set_source_rgba(r, g, b, 0.9)
+            cr.set_line_width(2.0)
+            cr.move_to(*pts[0])
+            for px, py in pts[1:]:
+                cr.line_to(px, py)
+            cr.stroke()
 
     cr.restore()  # end clip
 
