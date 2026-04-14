@@ -45,6 +45,7 @@ Voltaire is a battery hub with four views:
 - Power draw trends
 - Charging/discharging segments colour-coded (blue = on battery, green = charging)
 - Suspend gap handling with charging inference across gaps
+- Gap periods shown as dashed lines with faint fill — inferred, not measured
 - Anchor point at window boundary extrapolated from last known reading
 - Native Cairo rendering — zero idle CPU, no background compositor
 
