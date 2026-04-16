@@ -2,6 +2,12 @@
 
 A lightweight battery hub for Linux. Because you shouldn't need to install a compiler toolchain to see a battery graph.
 
+| Dashboard | History |
+|:---------:|:-------:|
+| ![Dashboard](screenshots/dashboard.png) | ![History](screenshots/history.png) |
+| **Health** | **Processes** |
+| ![Health](screenshots/health.png) | ![Processes](screenshots/processes.png) |
+
 ## Status
 
 **v1.0.0** — Feature-complete, in daily use on Apollo (ThinkPad X13 Gen 6).
