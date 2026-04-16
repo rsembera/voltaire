@@ -4,7 +4,7 @@ Priority: optional
 Maintainer: Richard Sembera <richard@lightinextension.ca>
 Build-Depends: debhelper-compat (= 13), dh-python, python3-all
 Standards-Version: 4.6.2
-Homepage: https://edgecaseequalizer.ca
+Homepage: https://github.com/rsembera/voltaire
 Rules-Requires-Root: no
 
 Package: voltaire

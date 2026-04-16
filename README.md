@@ -166,6 +166,10 @@ python3 -m voltaire.app
 
 Volt + battery monitoring. Also, the philosopher was known for sharp wit and cutting through nonsense — much like this app cuts through dependency bloat.
 
+## Licence
+
+GPL-3.0-or-later. See [LICENSE](LICENSE) for the full text.
+
 ---
 
 *A Richard Sembera project, built with Claude.*
