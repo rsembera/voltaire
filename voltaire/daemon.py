@@ -10,14 +10,15 @@ import sys
 import time
 import logging
 
+from voltaire.config import load as load_config, write_default
 from voltaire.database import get_connection, init_db
 from voltaire.reader import read_battery, read_processes
 
-INTERVAL_SECONDS = 60
+INTERVAL_SECONDS = 60  # overridden by config at runtime
 
-# Notification thresholds
-NOTIFY_LOW_PCT      = 20   # warn at this level
-NOTIFY_CRITICAL_PCT = 10   # urgent warning at this level
+# Notification thresholds — overridden by config at runtime
+NOTIFY_LOW_PCT      = 20
+NOTIFY_CRITICAL_PCT = 10
 
 logging.basicConfig(
     level=logging.INFO,
@@ -60,10 +61,12 @@ class NotificationState:
     the battery charges back above the threshold or transitions to charging.
     """
 
-    def __init__(self):
-        self.low_notified      = False   # fired the 20% warning
-        self.critical_notified = False   # fired the 10% warning
-        self.charged_notified  = False   # fired the charged notification
+    def __init__(self, low_pct=20, critical_pct=10):
+        self.low_pct           = low_pct
+        self.critical_pct      = critical_pct
+        self.low_notified      = False
+        self.critical_notified = False
+        self.charged_notified  = False
 
     def check(self, bat):
         """Evaluate battery state and fire notifications as needed."""
@@ -71,15 +74,13 @@ class NotificationState:
         status = bat["status"] or ""
         ac     = bat["ac_online"]
 
-        # Determine charge end threshold — use hardware value if available
         charge_end = bat.get("charge_end_threshold") or 100
 
-        is_charging   = (ac == 1) if ac is not None else (status == "Charging")
+        is_charging    = (ac == 1) if ac is not None else (status == "Charging")
         is_discharging = status == "Discharging"
 
-        # --- Low battery warnings (only when discharging) ---
         if is_discharging:
-            if pct <= NOTIFY_CRITICAL_PCT and not self.critical_notified:
+            if pct <= self.critical_pct and not self.critical_notified:
                 notify(
                     "Battery Critical",
                     f"{pct}% remaining — plug in now.",
@@ -89,7 +90,7 @@ class NotificationState:
                 log.info("Sent critical battery notification (%d%%)", pct)
                 self.critical_notified = True
 
-            elif pct <= NOTIFY_LOW_PCT and not self.low_notified:
+            elif pct <= self.low_pct and not self.low_notified:
                 notify(
                     "Battery Low",
                     f"{pct}% remaining.",
@@ -99,15 +100,11 @@ class NotificationState:
                 log.info("Sent low battery notification (%d%%)", pct)
                 self.low_notified = True
 
-        # Reset low/critical flags when charging or back above threshold
-        if is_charging or pct > NOTIFY_LOW_PCT:
+        if is_charging or pct > self.low_pct:
             self.low_notified = False
-        if is_charging or pct > NOTIFY_CRITICAL_PCT:
+        if is_charging or pct > self.critical_pct:
             self.critical_notified = False
 
-        # --- Charged notification ---
-        # Fire when battery reaches the charge end threshold (or 100% if unset)
-        # and is still plugged in. Reset when unplugged so it fires again next cycle.
         if is_charging and pct >= charge_end and not self.charged_notified:
             notify(
                 "Battery Charged",
@@ -165,6 +162,18 @@ def main():
     signal.signal(signal.SIGTERM, handle_signal)
     signal.signal(signal.SIGINT, handle_signal)
 
+    # Load config, writing defaults if no file exists yet
+    write_default()
+    cfg = load_config()
+
+    interval    = cfg.getint("daemon", "interval_seconds")
+    notif_on    = cfg.getboolean("notifications", "enabled")
+    low_pct     = cfg.getint("notifications", "low_battery_pct")
+    critical_pct = cfg.getint("notifications", "critical_battery_pct")
+
+    log.info("Notifications %s (low=%d%%, critical=%d%%)",
+             "enabled" if notif_on else "disabled", low_pct, critical_pct)
+
     conn = get_connection()
     init_db(conn)
 
@@ -177,21 +186,20 @@ def main():
     except Exception:
         log.exception("Error pruning old data")
 
-    log.info("Voltaire daemon started (interval: %ds)", INTERVAL_SECONDS)
+    log.info("Voltaire daemon started (interval: %ds)", interval)
 
-    notif_state = NotificationState()
+    notif_state = NotificationState(low_pct=low_pct, critical_pct=critical_pct)
 
     while running:
         try:
             bat = collect_once(conn)
             log.info("Collected battery + process snapshot")
-            if bat["capacity_pct"] is not None:
+            if bat["capacity_pct"] is not None and notif_on:
                 notif_state.check(bat)
         except Exception:
             log.exception("Error during collection")
 
-        # Sleep in small increments so we can respond to signals promptly
-        for _ in range(INTERVAL_SECONDS):
+        for _ in range(interval):
             if not running:
                 break
             time.sleep(1)

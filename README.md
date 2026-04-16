@@ -20,6 +20,7 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 - Processes view with top CPU consumers and level bars (1h/24h toggle)
 - Data collection daemon (systemd user service, 60s intervals, AC adapter detection)
 - Desktop notifications — low battery (20%), critical (10%), and charged alerts
+- User config file at `~/.config/voltaire/voltaire.conf` — enable/disable notifications, adjust thresholds, set sampling interval
 - Auto-prune data older than 30 days
 - Graceful "no battery" message on desktops
 - Dark/light mode support via Adwaita StyleManager
@@ -67,6 +68,22 @@ Voltaire is a battery hub with four views:
 - Configurable time window (last hour, last 24 hours)
 - Per-process CPU percentage — a practical proxy for battery impact
 - Relative level bars for visual comparison
+
+## Configuration
+
+Voltaire writes a default config file to `~/.config/voltaire/voltaire.conf` on first run. All settings are optional — the file is self-documenting:
+
+```ini
+[daemon]
+# interval_seconds = 60
+
+[notifications]
+# enabled = true
+# low_battery_pct = 20
+# critical_battery_pct = 10
+```
+
+Restart the daemon after editing: `systemctl --user restart voltaire-daemon.service`
 
 ## Architecture
 
@@ -141,7 +158,6 @@ python3 -m voltaire.app
 ### Near-term
 
 - **CSV export** — export history data for external analysis
-- **Configurable sampling interval** — user-adjustable daemon frequency
 
 ### Future
 
