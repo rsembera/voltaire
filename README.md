@@ -63,7 +63,7 @@ Voltaire is a battery hub with four views:
 - Design capacity vs. current full capacity (health percentage)
 - Cycle count
 - Current voltage
-- Battery degradation tracking (as data accumulates over time)
+- Battery degradation tracking — full capacity trend chart in Health tab; shows "collecting data" until 7 days of readings have accumulated
 
 ### Processes
 - Top battery consumers ranked by cumulative CPU time
@@ -163,7 +163,6 @@ python3 -m voltaire.app
 
 ### Future
 
-- **Long-term health tracking** — graph battery capacity degradation over months; data is already being collected, revisit when several months of readings have accumulated
 - **System tray indicator** — once GNOME/Wayland properly supports it
 - **Packaging** — `.deb` binary release
 

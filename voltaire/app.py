@@ -796,11 +796,16 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self.stack.add_titled(page, "health", "Health")
         self.stack.get_page(page).set_icon_name("dialog-information-symbolic")
 
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        page.append(scroll)
+
         clamp = Adw.Clamp()
         clamp.set_maximum_size(500)
         clamp.set_margin_top(24); clamp.set_margin_bottom(24)
         clamp.set_margin_start(12); clamp.set_margin_end(12)
-        page.append(clamp)
+        scroll.set_child(clamp)
 
         inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         clamp.set_child(inner)
@@ -841,6 +846,158 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self.voltage_suffix = Gtk.Label(label="—")
         self.voltage_row.add_suffix(self.voltage_suffix)
         health_group.add(self.voltage_row)
+
+        # --- Health history chart ---
+        hist_lbl = Gtk.Label(label="Full Capacity Over Time (Wh)")
+        hist_lbl.set_halign(Gtk.Align.START)
+        hist_lbl.add_css_class("heading")
+        hist_lbl.set_margin_top(8)
+        inner.append(hist_lbl)
+
+        self._health_chart_placeholder = Gtk.Label()
+        self._health_chart_placeholder.add_css_class("dim-label")
+        self._health_chart_placeholder.set_justify(Gtk.Justification.CENTER)
+        self._health_chart_placeholder.set_wrap(True)
+
+        self.health_area = Gtk.DrawingArea()
+        self.health_area.set_size_request(-1, 200)
+        self.health_area.set_vexpand(False)
+        self.health_area.set_draw_func(self._draw_health_chart)
+
+        # Will show one or the other depending on data availability
+        inner.append(self._health_chart_placeholder)
+        inner.append(self.health_area)
+
+        # Load health history data
+        self._load_health_history()
+
+    def _load_health_history(self):
+        """Query daily average full capacity for the health trend chart."""
+        MIN_DAYS = 7
+        rows = self.conn.execute(
+            """SELECT DATE(timestamp) as day,
+                      AVG(CAST(energy_full_uwh AS REAL)) as avg_full
+               FROM battery_log
+               WHERE energy_full_uwh IS NOT NULL
+               GROUP BY day
+               ORDER BY day ASC"""
+        ).fetchall()
+
+        if len(rows) < MIN_DAYS:
+            days_left = MIN_DAYS - len(rows)
+            self._health_chart_placeholder.set_label(
+                f"Collecting data — {days_left} more day{'s' if days_left != 1 else ''} needed "
+                f"before the capacity trend chart is available."
+            )
+            self._health_chart_placeholder.set_visible(True)
+            self.health_area.set_visible(False)
+            self._health_history = []
+        else:
+            self._health_history = [
+                {"ts": datetime.fromisoformat(r["day"]),
+                 "wh": r["avg_full"] / 1_000_000}
+                for r in rows
+            ]
+            self._health_chart_placeholder.set_visible(False)
+            self.health_area.set_visible(True)
+            self.health_area.queue_draw()
+
+    def _draw_health_chart(self, area, cr, width, height):
+        """Draw the full-capacity trend line."""
+        data = self._health_history
+        if not data:
+            return
+
+        dark = self._is_dark()
+        txt_r, txt_g, txt_b = (0.8, 0.8, 0.8) if dark else (0.3, 0.3, 0.3)
+        grid_a = 0.15 if dark else 0.10
+        r, g, b = COL_BATT  # blue line
+
+        plot_w = width  - PAD_L - PAD_R
+        plot_h = height - PAD_T - PAD_B
+
+        wh_vals = [d["wh"] for d in data]
+        wh_min = min(wh_vals)
+        wh_max = max(wh_vals)
+        # Give the y-axis a bit of breathing room
+        margin = max((wh_max - wh_min) * 0.2, 0.5)
+        y_min = max(0, wh_min - margin)
+        y_max = wh_max + margin
+
+        t_min = data[0]["ts"].timestamp()
+        t_max = data[-1]["ts"].timestamp()
+        t_span = t_max - t_min or 1.0
+        v_span = y_max - y_min or 1.0
+
+        def tx(ts): return PAD_L + (ts.timestamp() - t_min) / t_span * plot_w
+        def ty(v):  return PAD_T + (1.0 - (v - y_min) / v_span) * plot_h
+
+        # Clip
+        cr.save()
+        cr.rectangle(PAD_L, PAD_T, plot_w, plot_h + 1)
+        cr.clip()
+
+        # Fill
+        cr.set_source_rgba(r, g, b, ALPHA_FILL)
+        cr.move_to(tx(data[0]["ts"]), ty(y_min))
+        for pt in data:
+            cr.line_to(tx(pt["ts"]), ty(pt["wh"]))
+        cr.line_to(tx(data[-1]["ts"]), ty(y_min))
+        cr.close_path()
+        cr.fill()
+
+        # Line + dots
+        cr.set_source_rgba(r, g, b, 0.9)
+        cr.set_line_width(2.0)
+        cr.move_to(tx(data[0]["ts"]), ty(data[0]["wh"]))
+        for pt in data[1:]:
+            cr.line_to(tx(pt["ts"]), ty(pt["wh"]))
+        cr.stroke()
+
+        for pt in data:
+            cx, cy = tx(pt["ts"]), ty(pt["wh"])
+            cr.arc(cx, cy, 3.5, 0, 2 * math.pi)
+            cr.set_source_rgba(r, g, b, 0.9)
+            cr.fill()
+
+        cr.restore()
+
+        # Grid lines + y labels
+        cr.set_line_width(1.0)
+        cr.select_font_face("sans", 0, 0)
+        cr.set_font_size(10)
+        n_grid = 4
+        for i in range(n_grid + 1):
+            v = y_min + i * (y_max - y_min) / n_grid
+            y = ty(v)
+            cr.set_source_rgba(txt_r, txt_g, txt_b, grid_a)
+            cr.move_to(PAD_L, y); cr.line_to(width - PAD_R, y); cr.stroke()
+            lbl = f"{v:.1f}"
+            xb, yb, tw, th = cr.text_extents(lbl)[:4]
+            cr.set_source_rgba(txt_r, txt_g, txt_b, 0.7)
+            cr.move_to(PAD_L - tw - 6, y + th / 2)
+            cr.show_text(lbl)
+
+        # X labels — show date per data point (skip if too crowded)
+        step = max(1, len(data) // 6)
+        cr.set_source_rgba(txt_r, txt_g, txt_b, 0.7)
+        for i, pt in enumerate(data):
+            if i % step != 0 and i != len(data) - 1:
+                continue
+            lbl = f"{pt['ts'].day}/{pt['ts'].month}"
+            xb, yb, tw, th = cr.text_extents(lbl)[:4]
+            cr.move_to(tx(pt["ts"]) - tw / 2, height - PAD_B + 14)
+            cr.show_text(lbl)
+
+        # Y axis unit label
+        cr.save()
+        cr.set_source_rgba(txt_r, txt_g, txt_b, 0.5)
+        cr.set_font_size(9)
+        xb, yb, tw, th = cr.text_extents("Wh")[:4]
+        cr.translate(10, PAD_T + plot_h / 2 + tw / 2)
+        cr.rotate(-math.pi / 2)
+        cr.show_text("Wh")
+        cr.restore()
 
     # ------------------------------------------------------------------
     # Processes
