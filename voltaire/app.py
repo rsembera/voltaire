@@ -981,17 +981,21 @@ class VoltaireWindow(Adw.ApplicationWindow):
         # X labels — show date per data point (skip if too crowded)
         step = max(1, len(data) // 6)
         cr.set_source_rgba(txt_r, txt_g, txt_b, 0.7)
+        last_label_x = -999
+        min_spacing = 36  # minimum pixels between label centres
         for i, pt in enumerate(data):
             if i % step != 0 and i != len(data) - 1:
                 continue
             lbl = f"{pt['ts'].day}/{pt['ts'].month}"
             xb, yb, tw, th = cr.text_extents(lbl)[:4]
             x = tx(pt["ts"])
-            # Skip label if it would overflow the right edge
             if x + tw / 2 > width - PAD_R:
+                continue
+            if x - last_label_x < min_spacing:
                 continue
             cr.move_to(x - tw / 2, height - PAD_B + 14)
             cr.show_text(lbl)
+            last_label_x = x
 
         # Y axis unit label
         cr.save()
