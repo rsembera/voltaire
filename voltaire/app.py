@@ -986,7 +986,11 @@ class VoltaireWindow(Adw.ApplicationWindow):
                 continue
             lbl = f"{pt['ts'].day}/{pt['ts'].month}"
             xb, yb, tw, th = cr.text_extents(lbl)[:4]
-            cr.move_to(tx(pt["ts"]) - tw / 2, height - PAD_B + 14)
+            x = tx(pt["ts"])
+            # Skip label if it would overflow the right edge
+            if x + tw / 2 > width - PAD_R:
+                continue
+            cr.move_to(x - tw / 2, height - PAD_B + 14)
             cr.show_text(lbl)
 
         # Y axis unit label
