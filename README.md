@@ -19,6 +19,7 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 - Health view with capacity, cycles, voltage
 - Processes view with top CPU consumers and level bars (1h/24h toggle)
 - Data collection daemon (systemd user service, 60s intervals, AC adapter detection)
+- Desktop notifications — low battery (20%), critical (10%), and charged alerts
 - Auto-prune data older than 30 days
 - Graceful "no battery" message on desktops
 - Dark/light mode support via Adwaita StyleManager
@@ -139,7 +140,6 @@ python3 -m voltaire.app
 
 ### Near-term
 
-- **Notifications** — low battery warnings, fully charged alerts
 - **CSV export** — export history data for external analysis
 - **Configurable sampling interval** — user-adjustable daemon frequency
 
