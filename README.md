@@ -22,6 +22,7 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 - Desktop notifications — low battery (20%), critical (10%), and charged alerts
 - User config file at `~/.config/voltaire/voltaire.conf` — enable/disable notifications, adjust thresholds, set sampling interval
 - Preferences window — gear icon in header bar opens an in-app settings UI; applies and restarts daemon automatically
+- CSV export — export full battery history from the Preferences window
 - Auto-prune data older than 30 days
 - Graceful "no battery" message on desktops
 - Dark/light mode support via Adwaita StyleManager
@@ -158,7 +159,7 @@ python3 -m voltaire.app
 
 ### Near-term
 
-- **CSV export** — export history data for external analysis
+- **Long-term health tracking** — graph battery capacity degradation over months
 
 ### Future
 

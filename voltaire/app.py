@@ -331,6 +331,21 @@ class VoltaireWindow(Adw.ApplicationWindow):
         interval_row.set_value(cfg.getint("daemon", "interval_seconds"))
         daemon_group.add(interval_row)
 
+        # --- Data Export group ---
+        export_group = Adw.PreferencesGroup()
+        export_group.set_title("Data Export")
+        export_group.set_description("Export all battery history to a CSV file")
+        page.add(export_group)
+
+        export_row = Adw.ActionRow()
+        export_row.set_title("Export Battery History")
+        export_row.set_subtitle("All recorded data as a CSV file")
+        export_btn = Gtk.Button(label="Export…")
+        export_btn.set_valign(Gtk.Align.CENTER)
+        export_btn.connect("clicked", self._export_csv, win)
+        export_row.add_suffix(export_btn)
+        export_group.add(export_row)
+
         # --- Save button ---
         save_group = Adw.PreferencesGroup()
         page.add(save_group)
@@ -387,6 +402,64 @@ class VoltaireWindow(Adw.ApplicationWindow):
                             result.returncode, result.stderr.decode().strip())
         except (FileNotFoundError, subprocess.TimeoutExpired) as e:
             log.warning("Could not restart daemon: %s", e)
+
+    def _export_csv(self, _btn, prefs_win):
+        """Open a save dialog and write all battery history to CSV."""
+        dialog = Gtk.FileDialog()
+        dialog.set_title("Export Battery History")
+        dialog.set_initial_name(
+            f"voltaire-export-{datetime.now().strftime('%Y-%m-%d')}.csv"
+        )
+
+        def on_save(d, result):
+            try:
+                gfile = d.save_finish(result)
+            except Exception:
+                return  # user cancelled
+            path = gfile.get_path()
+            try:
+                self._write_csv(path)
+                # Show a brief toast in the prefs window
+                toast = Adw.Toast.new(f"Exported to {path}")
+                toast.set_timeout(4)
+                prefs_win.add_toast(toast)
+                log.info("Exported battery history to %s", path)
+            except Exception as e:
+                log.exception("CSV export failed")
+                toast = Adw.Toast.new(f"Export failed: {e}")
+                prefs_win.add_toast(toast)
+
+        dialog.save(prefs_win, None, on_save)
+
+    def _write_csv(self, path):
+        """Query all battery_log rows and write them to a CSV file."""
+        import csv
+        rows = self.conn.execute(
+            """SELECT timestamp, capacity_pct, status, ac_online,
+                      power_now_uw, energy_now_uwh, energy_full_uwh
+               FROM battery_log
+               ORDER BY timestamp ASC"""
+        ).fetchall()
+
+        with open(path, "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow([
+                "timestamp", "capacity_pct", "status", "ac_online",
+                "power_w", "energy_now_wh", "energy_full_wh",
+            ])
+            for row in rows:
+                power_w       = row["power_now_uw"]  / 1_000_000 if row["power_now_uw"]  else ""
+                energy_now_wh = row["energy_now_uwh"] / 1_000_000 if row["energy_now_uwh"] else ""
+                energy_full_wh = row["energy_full_uwh"] / 1_000_000 if row["energy_full_uwh"] else ""
+                writer.writerow([
+                    row["timestamp"],
+                    row["capacity_pct"],
+                    row["status"],
+                    row["ac_online"],
+                    power_w,
+                    energy_now_wh,
+                    energy_full_wh,
+                ])
 
     # ------------------------------------------------------------------
     # No-battery placeholder
