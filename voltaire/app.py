@@ -979,7 +979,10 @@ class VoltaireWindow(Adw.ApplicationWindow):
             cr.move_to(PAD_L - tw - 6, y + th / 2)
             cr.show_text(lbl)
 
-        # X labels — show date per data point (skip if too crowded)
+        # X labels — clip to prevent overflow at edges
+        cr.save()
+        cr.rectangle(PAD_L, height - PAD_B, plot_w, PAD_B)
+        cr.clip()
         step = max(1, len(data) // 6)
         cr.set_source_rgba(txt_r, txt_g, txt_b, 0.7)
         last_label_x = -999
@@ -990,13 +993,12 @@ class VoltaireWindow(Adw.ApplicationWindow):
             lbl = f"{pt['ts'].day}/{pt['ts'].month}"
             xb, yb, tw, th = cr.text_extents(lbl)[:4]
             x = tx(pt["ts"])
-            if x + tw / 2 > width - PAD_R:
-                continue
             if x - last_label_x < min_spacing:
                 continue
             cr.move_to(x - tw / 2, height - PAD_B + 14)
             cr.show_text(lbl)
             last_label_x = x
+        cr.restore()
 
         # Y axis unit label
         cr.save()
