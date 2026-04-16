@@ -10,7 +10,7 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 
 ## Status
 
-**v1.0.0** — Feature-complete, in daily use on Apollo (ThinkPad X13 Gen 6).
+**v1.0.0** — Feature-complete, in daily use on Apollo (ThinkPad X13 Gen 6) since April 2026.
 
 ### What's Done
 - Dashboard with live battery stats, drain rate (current + session average), auto-refreshing every 5s
@@ -137,7 +137,7 @@ python3 -m voltaire.app
 
 ## Roadmap
 
-### v1.1 — Nice to Have
+### Near-term
 
 - **Notifications** — low battery warnings, fully charged alerts
 - **CSV export** — export history data for external analysis
@@ -145,11 +145,9 @@ python3 -m voltaire.app
 
 ### Future
 
-- **Packaging** — `.deb` package structure in place; binary release pending
-- **Notifications** — low battery warnings, fully charged alerts
-- **CSV export** — export history data for external analysis
-- **Long-term health tracking** — graph battery capacity degradation over weeks/months
+- **Long-term health tracking** — graph battery capacity degradation over months
 - **System tray indicator** — once GNOME/Wayland properly supports it
+- **Packaging** — `.deb` binary release
 
 ## Why "Voltaire"?
 
