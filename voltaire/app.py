@@ -925,7 +925,8 @@ class VoltaireWindow(Adw.ApplicationWindow):
         y_max = wh_max + margin
 
         t_min = data[0]["ts"].timestamp()
-        t_max = data[-1]["ts"].timestamp()
+        # Pad t_max by half a day so the last point isn't flush against the right edge
+        t_max = data[-1]["ts"].timestamp() + 43200
         t_span = t_max - t_min or 1.0
         v_span = y_max - y_min or 1.0
 
