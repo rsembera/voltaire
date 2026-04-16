@@ -16,7 +16,7 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 - Dashboard with live battery stats, drain rate (current + session average), auto-refreshing every 5s
 - History with native Cairo charts, charging/discharging colour coding, suspend gap handling, fixed time windows (24h/48h/7d)
 - History anchors to last known value before the window, so the full time range always displays correctly
-- Health view with capacity, cycles, voltage
+- Health view with capacity, cycles, voltage, and full capacity trend chart
 - Processes view with top CPU consumers and level bars (1h/24h toggle)
 - Data collection daemon (systemd user service, 60s intervals, AC adapter detection)
 - Desktop notifications — low battery (20%), critical (10%), and charged alerts
@@ -63,7 +63,7 @@ Voltaire is a battery hub with four views:
 - Design capacity vs. current full capacity (health percentage)
 - Cycle count
 - Current voltage
-- Battery degradation tracking — full capacity trend chart in Health tab; shows "collecting data" until 7 days of readings have accumulated
+- Full capacity trend chart — daily average plotted over all recorded history; shows a "collecting data" message until 7 days of readings have accumulated
 
 ### Processes
 - Top battery consumers ranked by cumulative CPU time
@@ -156,10 +156,6 @@ python3 -m voltaire.app
 ```
 
 ## Roadmap
-
-### Near-term
-
-- **Long-term health tracking** — graph battery capacity degradation over months
 
 ### Future
 
