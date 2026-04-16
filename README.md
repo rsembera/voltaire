@@ -163,7 +163,7 @@ python3 -m voltaire.app
 
 ### Future
 
-- **Long-term health tracking** — graph battery capacity degradation over months
+- **Long-term health tracking** — graph battery capacity degradation over months; data is already being collected, revisit when several months of readings have accumulated
 - **System tray indicator** — once GNOME/Wayland properly supports it
 - **Packaging** — `.deb` binary release
 
