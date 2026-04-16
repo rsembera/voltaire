@@ -925,8 +925,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         y_max = wh_max + margin
 
         t_min = data[0]["ts"].timestamp()
-        # Pad t_max by half a day so the last point isn't flush against the right edge
-        t_max = data[-1]["ts"].timestamp() + 43200
+        t_max = data[-1]["ts"].timestamp()
         t_span = t_max - t_min or 1.0
         v_span = y_max - y_min or 1.0
 
@@ -979,36 +978,33 @@ class VoltaireWindow(Adw.ApplicationWindow):
             cr.move_to(PAD_L - tw - 6, y + th / 2)
             cr.show_text(lbl)
 
-        # X labels
-        step = max(1, len(data) // 6)
+        # X labels — draw at fixed fractions of the plot width (like a normal
+        # chart library). Each label shows the date at that fractional time
+        # position, regardless of whether a data point falls there. This
+        # completely eliminates overlap since positions are evenly spaced.
         cr.set_source_rgba(txt_r, txt_g, txt_b, 0.7)
-        last_label_x = -999
-        min_spacing = 36
-        for i, pt in enumerate(data):
-            if i % step != 0:
-                continue
-            lbl = f"{pt['ts'].day}/{pt['ts'].month}"
-            xb, yb, tw, th = cr.text_extents(lbl)[:4]
-            x = tx(pt["ts"])
-            # Don't start text past the right plot boundary
-            text_x = x - tw / 2
-            if text_x + tw > width - PAD_R + 4:
-                continue
-            if x - last_label_x < min_spacing:
-                continue
-            cr.move_to(text_x, height - PAD_B + 14)
-            cr.show_text(lbl)
-            last_label_x = x
 
-        # Y axis unit label
-        cr.save()
-        cr.set_source_rgba(txt_r, txt_g, txt_b, 0.5)
-        cr.set_font_size(9)
-        xb, yb, tw, th = cr.text_extents("Wh")[:4]
-        cr.translate(10, PAD_T + plot_h / 2 + tw / 2)
-        cr.rotate(-math.pi / 2)
-        cr.show_text("Wh")
-        cr.restore()
+        y_baseline = height - PAD_B + 14
+        n_ticks = 4  # 5 labels total: at 0, 0.25, 0.5, 0.75, 1.0 of plot width
+        for i in range(n_ticks + 1):
+            frac = i / n_ticks
+            ts_val = t_min + frac * t_span
+            dt = datetime.fromtimestamp(ts_val)
+            lbl = f"{dt.day}/{dt.month}"
+            xb, yb, tw, th = cr.text_extents(lbl)[:4]
+            x = PAD_L + frac * plot_w
+            text_x = x - tw / 2
+            # Clamp edge labels so they stay inside the plot
+            if i == 0 and text_x < PAD_L:
+                text_x = PAD_L
+            elif i == n_ticks and text_x + tw > width - PAD_R:
+                text_x = width - PAD_R - tw
+            cr.move_to(text_x, y_baseline)
+            cr.show_text(lbl)
+
+        # Y-axis unit label intentionally omitted — the chart heading above
+        # ("Full Capacity Over Time (Wh)") already indicates the unit, and the
+        # rotated Cairo label was rendering in the wrong position anyway.
 
     # ------------------------------------------------------------------
     # Processes
