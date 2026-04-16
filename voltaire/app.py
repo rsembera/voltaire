@@ -230,12 +230,12 @@ class VoltaireWindow(Adw.ApplicationWindow):
         header.set_centering_policy(Adw.CenteringPolicy.STRICT)
         self.box.append(header)
 
-        # Gear button — opens preferences window
+        # Gear button — opens preferences window (left side of header)
         prefs_btn = Gtk.Button()
         prefs_btn.set_icon_name("preferences-system-symbolic")
         prefs_btn.set_tooltip_text("Preferences")
         prefs_btn.connect("clicked", self._open_preferences)
-        header.pack_end(prefs_btn)
+        header.pack_start(prefs_btn)
 
         self.stack = Adw.ViewStack()
         switcher = Adw.ViewSwitcher()
@@ -283,7 +283,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         win.set_title("Voltaire Preferences")
         win.set_transient_for(self)
         win.set_modal(True)
-        win.set_default_size(480, 400)
+        win.set_default_size(520, 520)
 
         cfg = load_config()
 
