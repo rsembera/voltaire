@@ -3,6 +3,8 @@
 import sys
 import math
 import logging
+import os
+import signal
 from datetime import datetime, timedelta
 import gi
 
@@ -10,6 +12,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 
 from gi.repository import Gtk, Adw, GLib, Gdk
+from voltaire.config import load as load_config, get_config_path
 from voltaire.reader import read_battery, BAT_PATH
 from voltaire.database import get_connection, init_db
 
@@ -227,6 +230,13 @@ class VoltaireWindow(Adw.ApplicationWindow):
         header.set_centering_policy(Adw.CenteringPolicy.STRICT)
         self.box.append(header)
 
+        # Gear button — opens preferences window
+        prefs_btn = Gtk.Button()
+        prefs_btn.set_icon_name("preferences-system-symbolic")
+        prefs_btn.set_tooltip_text("Preferences")
+        prefs_btn.connect("clicked", self._open_preferences)
+        header.pack_end(prefs_btn)
+
         self.stack = Adw.ViewStack()
         switcher = Adw.ViewSwitcher()
         switcher.set_stack(self.stack)
@@ -263,6 +273,120 @@ class VoltaireWindow(Adw.ApplicationWindow):
         # Only refresh when gaining focus, not losing it
         if self.is_active() and self.stack.get_visible_child_name() == "history":
             self._load_history_data()
+
+    # ------------------------------------------------------------------
+    # Preferences window
+    # ------------------------------------------------------------------
+    def _open_preferences(self, _btn=None):
+        """Open the Adw.PreferencesWindow."""
+        win = Adw.PreferencesWindow()
+        win.set_title("Voltaire Preferences")
+        win.set_transient_for(self)
+        win.set_modal(True)
+        win.set_default_size(480, 400)
+
+        cfg = load_config()
+
+        page = Adw.PreferencesPage()
+        page.set_title("Settings")
+        page.set_icon_name("preferences-system-symbolic")
+        win.add(page)
+
+        # --- Notifications group ---
+        notif_group = Adw.PreferencesGroup()
+        notif_group.set_title("Notifications")
+        notif_group.set_description("Desktop alerts sent by the background daemon")
+        page.add(notif_group)
+
+        # Enable/disable toggle
+        notif_row = Adw.SwitchRow()
+        notif_row.set_title("Enable Notifications")
+        notif_row.set_subtitle("Low battery warnings and charged alerts")
+        notif_row.set_active(cfg.getboolean("notifications", "enabled"))
+        notif_group.add(notif_row)
+
+        # Low battery threshold
+        low_row = Adw.SpinRow.new_with_range(1, 50, 1)
+        low_row.set_title("Low Battery Warning")
+        low_row.set_subtitle("Percentage at which to warn")
+        low_row.set_value(cfg.getint("notifications", "low_battery_pct"))
+        notif_group.add(low_row)
+
+        # Critical battery threshold
+        crit_row = Adw.SpinRow.new_with_range(1, 30, 1)
+        crit_row.set_title("Critical Battery Warning")
+        crit_row.set_subtitle("Percentage at which to send urgent alert")
+        crit_row.set_value(cfg.getint("notifications", "critical_battery_pct"))
+        notif_group.add(crit_row)
+
+        # --- Daemon group ---
+        daemon_group = Adw.PreferencesGroup()
+        daemon_group.set_title("Data Collection")
+        daemon_group.set_description("Controls the background daemon sampling rate")
+        page.add(daemon_group)
+
+        interval_row = Adw.SpinRow.new_with_range(10, 300, 10)
+        interval_row.set_title("Sampling Interval")
+        interval_row.set_subtitle("Seconds between battery readings")
+        interval_row.set_value(cfg.getint("daemon", "interval_seconds"))
+        daemon_group.add(interval_row)
+
+        # --- Save button ---
+        save_group = Adw.PreferencesGroup()
+        page.add(save_group)
+
+        save_row = Adw.ActionRow()
+        save_row.set_title("Apply & Restart Daemon")
+        save_row.set_subtitle("Saves settings and restarts the background service")
+        save_btn = Gtk.Button(label="Apply")
+        save_btn.add_css_class("suggested-action")
+        save_btn.set_valign(Gtk.Align.CENTER)
+        save_btn.connect("clicked", self._save_preferences,
+                         win, notif_row, low_row, crit_row, interval_row)
+        save_row.add_suffix(save_btn)
+        save_group.add(save_row)
+
+        win.present()
+
+    def _save_preferences(self, _btn, win, notif_row, low_row, crit_row, interval_row):
+        """Write config file and send SIGHUP to the daemon."""
+        import configparser
+
+        cfg = configparser.ConfigParser()
+        cfg["daemon"] = {
+            "interval_seconds": str(int(interval_row.get_value())),
+        }
+        cfg["notifications"] = {
+            "enabled":              str(notif_row.get_active()).lower(),
+            "low_battery_pct":      str(int(low_row.get_value())),
+            "critical_battery_pct": str(int(crit_row.get_value())),
+        }
+
+        config_path = get_config_path()
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(config_path, "w") as f:
+            cfg.write(f)
+        log.info("Saved preferences to %s", config_path)
+
+        # Signal the daemon to reload config
+        self._restart_daemon()
+        win.close()
+
+    def _restart_daemon(self):
+        """Restart the voltaire daemon via systemctl so it picks up new config."""
+        try:
+            import subprocess
+            result = subprocess.run(
+                ["systemctl", "--user", "restart", "voltaire-daemon.service"],
+                timeout=5, check=False, capture_output=True,
+            )
+            if result.returncode == 0:
+                log.info("Daemon restarted successfully")
+            else:
+                log.warning("Daemon restart returned %d: %s",
+                            result.returncode, result.stderr.decode().strip())
+        except (FileNotFoundError, subprocess.TimeoutExpired) as e:
+            log.warning("Could not restart daemon: %s", e)
 
     # ------------------------------------------------------------------
     # No-battery placeholder

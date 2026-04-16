@@ -21,6 +21,7 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 - Data collection daemon (systemd user service, 60s intervals, AC adapter detection)
 - Desktop notifications — low battery (20%), critical (10%), and charged alerts
 - User config file at `~/.config/voltaire/voltaire.conf` — enable/disable notifications, adjust thresholds, set sampling interval
+- Preferences window — gear icon in header bar opens an in-app settings UI; applies and restarts daemon automatically
 - Auto-prune data older than 30 days
 - Graceful "no battery" message on desktops
 - Dark/light mode support via Adwaita StyleManager
@@ -71,7 +72,7 @@ Voltaire is a battery hub with four views:
 
 ## Configuration
 
-Voltaire writes a default config file to `~/.config/voltaire/voltaire.conf` on first run. All settings are optional — the file is self-documenting:
+Settings can be changed via the in-app preferences window (gear icon in the header bar), which saves and restarts the daemon automatically. Power users can also edit the config file directly at `~/.config/voltaire/voltaire.conf`:
 
 ```ini
 [daemon]
@@ -83,7 +84,7 @@ Voltaire writes a default config file to `~/.config/voltaire/voltaire.conf` on f
 # critical_battery_pct = 10
 ```
 
-Restart the daemon after editing: `systemctl --user restart voltaire-daemon.service`
+If editing manually, restart the daemon to apply: `systemctl --user restart voltaire-daemon.service`
 
 ## Architecture
 
