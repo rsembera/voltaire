@@ -561,7 +561,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
         self.drain_session_row = Adw.ActionRow()
         self.drain_session_row.set_title("Session Average")
-        self.drain_session_row.set_subtitle("Since last unplug")
+        self.drain_session_row.set_subtitle("Current awake stretch on battery")
         self.drain_session_suffix = Gtk.Label(label="—")
         self.drain_session_row.add_suffix(self.drain_session_suffix)
         drain_group.add(self.drain_session_row)
@@ -1195,26 +1195,26 @@ class VoltaireWindow(Adw.ApplicationWindow):
                    ORDER BY timestamp ASC""",
                 (last_charged["timestamp"],)).fetchall()
 
+            # The "session" is the current continuous awake-on-battery stretch.
+            # Session boundary = most recent gap > 150s (suspend) or the last charge event.
+            # Walk backward from the newest row; if we find a suspend gap, the session
+            # started at the row AFTER the gap.
             if len(session_rows) >= 2:
-                # Compute awake time as total elapsed time minus suspend gaps.
-                # This is robust to daemon restarts: a gap > 150s between consecutive
-                # readings means the daemon was dead or the system was suspended —
-                # either way that time shouldn't count as "on battery draining".
-                t_first = datetime.fromisoformat(session_rows[0]["timestamp"])
-                t_last  = datetime.fromisoformat(session_rows[-1]["timestamp"])
-                total_seconds = (t_last - t_first).total_seconds()
-                suspended_seconds = 0
-                for i in range(1, len(session_rows)):
-                    t1 = datetime.fromisoformat(session_rows[i-1]["timestamp"])
+                session_start_idx = 0
+                for i in range(len(session_rows) - 1, 0, -1):
+                    t1 = datetime.fromisoformat(session_rows[i - 1]["timestamp"])
                     t2 = datetime.fromisoformat(session_rows[i]["timestamp"])
-                    gap = (t2 - t1).total_seconds()
-                    if gap > 150:
-                        suspended_seconds += gap
-                awake_seconds = total_seconds - suspended_seconds
-                awake_hours = awake_seconds / 3600
-                drain = session_rows[0]["capacity_pct"] - session_rows[-1]["capacity_pct"]
-                if awake_hours > 0.05 and drain > 0:
-                    self.drain_session_suffix.set_label(f"{drain/awake_hours:.1f}%/hr")
+                    if (t2 - t1).total_seconds() > 150:
+                        session_start_idx = i
+                        break
+                session = session_rows[session_start_idx:]
+
+                t_first = datetime.fromisoformat(session[0]["timestamp"])
+                t_last  = datetime.fromisoformat(session[-1]["timestamp"])
+                elapsed_hours = (t_last - t_first).total_seconds() / 3600
+                drain = session[0]["capacity_pct"] - session[-1]["capacity_pct"]
+                if elapsed_hours > 0.05 and drain > 0:
+                    self.drain_session_suffix.set_label(f"{drain/elapsed_hours:.1f}%/hr")
                 else:
                     self.drain_session_suffix.set_label("Calculating...")
             else:
