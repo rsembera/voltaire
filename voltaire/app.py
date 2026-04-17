@@ -266,8 +266,11 @@ class VoltaireWindow(Adw.ApplicationWindow):
     # Tab switching — history redraws on demand only
     # ------------------------------------------------------------------
     def _on_tab_changed(self, stack, pspec):
-        if stack.get_visible_child_name() == "history":
+        name = stack.get_visible_child_name()
+        if name == "history":
             self._load_history_data()
+        elif name == "health":
+            self._load_health_history()
 
     def _on_window_active(self, window, pspec):
         # Only refresh when gaining focus, not losing it
