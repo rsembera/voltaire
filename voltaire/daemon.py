@@ -20,6 +20,11 @@ INTERVAL_SECONDS = 60  # overridden by config at runtime
 NOTIFY_LOW_PCT      = 20
 NOTIFY_CRITICAL_PCT = 10
 
+# Per-PID CPU time tracker — holds the last raw cumulative cpu_time_ms
+# from /proc/<pid>/stat, keyed by PID. Used to compute per-interval deltas
+# so the Processes tab reflects recent CPU usage rather than lifetime totals.
+_last_cpu_time = {}
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [voltaire] %(message)s",
@@ -145,13 +150,41 @@ def collect_once(conn):
         )
 
     # Process data — top 20 by CPU time
+    # cpu_time_ms from /proc/<pid>/stat is cumulative since process start.
+    # Store the per-interval *delta* so SUM() queries over a time window
+    # give CPU time used during that window, not lifetime totals.
     processes = read_processes()
+    current_seen = set()
     for proc in processes:
+        pid = proc["pid"]
+        current_seen.add(pid)
+        raw = proc["cpu_time_ms"]
+        prev = _last_cpu_time.get(pid)
+        if prev is None:
+            # First time seeing this PID since daemon start — no baseline yet,
+            # can't compute a meaningful delta. Skip this sample; baseline is
+            # set below for the next interval.
+            _last_cpu_time[pid] = raw
+            continue
+        if raw < prev:
+            # PID was recycled (original process exited, new process got the
+            # same PID). Treat current as the new baseline.
+            _last_cpu_time[pid] = raw
+            continue
+        delta = raw - prev
+        _last_cpu_time[pid] = raw
+        if delta <= 0:
+            continue  # process didn't use any CPU this interval
         conn.execute(
             """INSERT INTO process_log (pid, name, cpu_time_ms)
                VALUES (?, ?, ?)""",
-            (proc["pid"], proc["name"], proc["cpu_time_ms"]),
+            (pid, proc["name"], delta),
         )
+
+    # Prune dead PIDs from the tracker so it doesn't grow unbounded
+    dead = [pid for pid in _last_cpu_time if pid not in current_seen]
+    for pid in dead:
+        del _last_cpu_time[pid]
 
     conn.commit()
     return bat
@@ -185,6 +218,21 @@ def main():
         log.info("Pruned entries older than 30 days")
     except Exception:
         log.exception("Error pruning old data")
+
+    # One-time cleanup: old process_log rows stored lifetime cumulative CPU time
+    # rather than per-interval deltas. Wipe them once so the Processes tab isn't
+    # polluted by bad historical data. The marker file ensures this only runs once.
+    from voltaire.database import get_db_path
+    marker = get_db_path().parent / ".process_log_delta_migration_done"
+    if not marker.exists():
+        try:
+            conn.execute("DELETE FROM process_log")
+            conn.commit()
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.touch()
+            log.info("Migrated process_log: cleared old cumulative-CPU rows")
+        except Exception:
+            log.exception("Error during process_log migration")
 
     log.info("Voltaire daemon started (interval: %ds)", interval)
 
