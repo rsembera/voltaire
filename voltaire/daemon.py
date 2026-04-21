@@ -72,6 +72,10 @@ class NotificationState:
         self.low_notified      = False
         self.critical_notified = False
         self.charged_notified  = False
+        # Track when we first noticed "plugged in but not charging" below threshold.
+        # If this persists for >10 min, fire a notification (once per occurrence).
+        self._stuck_since      = None
+        self._stuck_notified   = False
 
     def check(self, bat):
         """Evaluate battery state and fire notifications as needed."""
@@ -122,6 +126,42 @@ class NotificationState:
 
         if not is_charging:
             self.charged_notified = False
+
+        # --- "Plugged in but not charging" check -----------------------
+        # Fires when the AC adapter is connected but the battery isn't actually
+        # charging AND the battery is below the user's charge-start threshold.
+        # This catches: loose cable, failed USB-C PD negotiation, dead charger,
+        # or any other case where the laptop thinks it's plugged in but no
+        # current is actually flowing. Waits 10 minutes before firing to avoid
+        # false positives during brief AC state transitions.
+        charge_start = bat.get("charge_start_threshold")
+        ac_plugged = (ac == 1)
+        # "Not charging" = AC present, but status isn't Charging and isn't Full.
+        # Status can be "Not charging", "Discharging", "Unknown", etc.
+        not_charging = status not in ("Charging", "Full")
+        # Only flag if we're below the point where the firmware *would* charge.
+        # If charge_start is unset, fall back to any percentage below 95%.
+        threshold = charge_start if charge_start is not None else 95
+        below_start = pct < threshold
+
+        if ac_plugged and not_charging and below_start:
+            if self._stuck_since is None:
+                self._stuck_since = time.time()
+            elif (time.time() - self._stuck_since >= 600  # 10 minutes
+                  and not self._stuck_notified):
+                notify(
+                    "Charger Not Charging",
+                    f"Plugged in at {pct}%, but the battery isn't charging. "
+                    f"Check the cable and power source.",
+                    urgency="critical",
+                    icon="battery-caution",
+                )
+                log.info("Sent stuck-charger notification (%d%%, status=%s)", pct, status)
+                self._stuck_notified = True
+        else:
+            # Condition cleared — reset so we can warn again next time it happens.
+            self._stuck_since = None
+            self._stuck_notified = False
 
 
 def collect_once(conn):
