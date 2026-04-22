@@ -84,3 +84,22 @@ echo "Voltaire installed successfully!"
 echo "Launch from GNOME app list, or run: $VOLTAIRE_DIR/voltaire.sh"
 echo "To add a 'voltaire' command, add this to your ~/.bashrc:"
 echo "  alias voltaire=\"PYTHONPATH=$VOLTAIRE_DIR python3 -m voltaire.app\""
+
+# 5. Optional: install pre-sleep charge-check hook (requires sudo)
+if [ -f "$VOLTAIRE_DIR/debian/voltaire-charge-check" ]; then
+    echo ""
+    echo "Optional: install the pre-sleep 'charger not charging' warning?"
+    echo "This requires root (sudo) and installs a hook at"
+    echo "  /usr/lib/systemd/system-sleep/voltaire-charge-check"
+    echo "which warns you if you try to suspend while plugged in but not charging."
+    read -p "Install it now? [y/N] " -n 1 -r
+    echo ""
+    if [[ $REPLY =~ ^[Yy]$ ]]; then
+        sudo install -m 755 "$VOLTAIRE_DIR/debian/voltaire-charge-check" \
+            /usr/lib/systemd/system-sleep/voltaire-charge-check
+        echo "Pre-sleep hook installed."
+    else
+        echo "Skipped. Install later with:"
+        echo "  sudo install -m 755 $VOLTAIRE_DIR/debian/voltaire-charge-check /usr/lib/systemd/system-sleep/"
+    fi
+fi

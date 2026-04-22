@@ -8,3 +8,4 @@ bin/voltaire-daemon usr/bin/
 voltaire-daemon.service usr/lib/systemd/user/
 voltaire.desktop usr/share/applications/
 data/icons/voltaire.png usr/share/icons/hicolor/256x256/apps/
+debian/voltaire-charge-check usr/lib/systemd/system-sleep/

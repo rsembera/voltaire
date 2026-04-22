@@ -1,0 +1,76 @@
+#!/bin/bash
+# Voltaire pre-sleep check — warns the user if the laptop is about to suspend
+# while plugged in but not actually charging (below charge-start threshold).
+#
+# Runs as root via systemd-sleep at the 'pre' phase of suspend/hibernate.
+# Sends a desktop notification to the active graphical user if the condition
+# is met. The suspend proceeds regardless — this is an advisory warning.
+#
+# Install to: /usr/lib/systemd/system-sleep/voltaire-charge-check
+
+set -e
+
+# Only run at the 'pre' phase (before suspending), not 'post' (after waking)
+[ "$1" = "pre" ] || exit 0
+
+# Only for actual suspend/hibernate events, not freeze/standby
+case "$2" in
+    suspend|hibernate|suspend-then-hibernate|hybrid-sleep) ;;
+    *) exit 0 ;;
+esac
+
+# Find the battery and AC adapter
+BAT_PATH=""
+AC_PATH=""
+for psu in /sys/class/power_supply/*; do
+    [ -f "$psu/type" ] || continue
+    type=$(cat "$psu/type")
+    if [ "$type" = "Battery" ] && [ -z "$BAT_PATH" ]; then
+        BAT_PATH="$psu"
+    elif [ "$type" = "Mains" ] && [ -z "$AC_PATH" ]; then
+        AC_PATH="$psu"
+    fi
+done
+
+[ -n "$BAT_PATH" ] || exit 0
+[ -n "$AC_PATH" ] || exit 0
+
+# Read state
+AC_ONLINE=$(cat "$AC_PATH/online" 2>/dev/null || echo 0)
+STATUS=$(cat "$BAT_PATH/status" 2>/dev/null || echo "Unknown")
+CAPACITY=$(cat "$BAT_PATH/capacity" 2>/dev/null || echo 100)
+CHARGE_START=$(cat "$BAT_PATH/charge_control_start_threshold" 2>/dev/null || echo 95)
+
+# Only warn if: AC plugged in, not actually charging, and below charge-start threshold
+[ "$AC_ONLINE" = "1" ] || exit 0
+[ "$STATUS" != "Charging" ] && [ "$STATUS" != "Full" ] || exit 0
+[ "$CAPACITY" -lt "$CHARGE_START" ] || exit 0
+
+# Find the active graphical user and send the notification as them.
+# Uses loginctl to identify sessions with a graphical seat.
+USER_INFO=$(loginctl list-sessions --no-legend 2>/dev/null | \
+    while read -r session_id uid user seat _; do
+        [ -n "$seat" ] || continue
+        # Confirm it's a graphical session (seat0 is typical on a laptop)
+        session_type=$(loginctl show-session "$session_id" -p Type --value 2>/dev/null)
+        [ "$session_type" = "wayland" ] || [ "$session_type" = "x11" ] || continue
+        echo "$uid $user"
+        break
+    done)
+
+[ -n "$USER_INFO" ] || exit 0
+read -r TARGET_UID TARGET_USER <<< "$USER_INFO"
+
+# Fire notification as that user, reaching their DBus session
+sudo -u "$TARGET_USER" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$TARGET_UID/bus" \
+    notify-send \
+        --urgency=critical \
+        --icon=battery-caution \
+        --app-name=Voltaire \
+        --expire-time=0 \
+        "Charger Not Charging" \
+        "About to suspend at ${CAPACITY}%, plugged in but not charging. Check your cable." \
+    2>/dev/null || true
+
+exit 0
