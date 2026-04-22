@@ -1075,11 +1075,15 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self.proc_rows.clear()
 
         interval = "-1 hour" if self.proc_time_window == "1h" else "-24 hours"
+        # Use strftime with the same format the daemon writes timestamps in.
+        # Stored timestamps use ISO-8601 with a 'T' separator; SQLite's default
+        # datetime() uses a space, which breaks string comparison for same-day
+        # rows (the 'T' character sorts after space, so older rows slip through).
         rows = self.conn.execute(
             """SELECT name, SUM(cpu_time_ms) as total_cpu,
                       COUNT(DISTINCT timestamp) as samples
                FROM process_log
-               WHERE timestamp > datetime('now', ?, 'localtime')
+               WHERE timestamp > strftime('%Y-%m-%dT%H:%M:%S', 'now', ?, 'localtime')
                GROUP BY name ORDER BY total_cpu DESC LIMIT 15""",
             (interval,),
         ).fetchall()

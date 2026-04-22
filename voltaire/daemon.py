@@ -251,9 +251,12 @@ def main():
     init_db(conn)
 
     # Prune old data on startup
+    # Use strftime with 'T' separator to match the format the daemon writes
+    # timestamps in (see database.py). SQLite's default datetime() uses a
+    # space separator, which breaks string comparison across the same day.
     try:
-        conn.execute("DELETE FROM battery_log WHERE timestamp < datetime('now', '-30 days', 'localtime')")
-        conn.execute("DELETE FROM process_log WHERE timestamp < datetime('now', '-30 days', 'localtime')")
+        conn.execute("DELETE FROM battery_log WHERE timestamp < strftime('%Y-%m-%dT%H:%M:%S', 'now', '-30 days', 'localtime')")
+        conn.execute("DELETE FROM process_log WHERE timestamp < strftime('%Y-%m-%dT%H:%M:%S', 'now', '-30 days', 'localtime')")
         conn.commit()
         log.info("Pruned entries older than 30 days")
     except Exception:
