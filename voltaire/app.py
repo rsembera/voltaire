@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 # Chart colours (GNOME palette)
 COL_BATT   = (0.208, 0.518, 0.894)   # #3584e4 blue  – discharging
 COL_CHRG   = (0.180, 0.757, 0.494)   # #2ec27e green – charging
+COL_UNKN   = (0.500, 0.500, 0.500)   # #808080 grey  – AC state uncertain
 COL_POWER  = (0.902, 0.380, 0.000)   # #e66100 orange
 ALPHA_FILL = 0.18
 
@@ -31,9 +32,11 @@ def _parse_rows(rows, charge_end=100):
     """Convert DB rows to list of dicts, inserting gap sentinels."""
     data = []
     prev_ts = None
+    prev_ac = None  # ac_online value of the row just before the current iteration
     for row in rows:
         power_w = row["power_now_uw"] / 1_000_000 if row["power_now_uw"] else 0.0
         ts = row["timestamp"]
+        cur_ac = row["ac_online"]
         if prev_ts:
             try:
                 t1 = datetime.fromisoformat(prev_ts)
@@ -46,7 +49,18 @@ def _parse_rows(rows, charge_end=100):
                     level_dropped = resume_cap < prev_cap - 1
                     level_rose    = resume_cap > prev_cap + 2
                     near_thresh   = resume_cap >= charge_end - 3 and gap > 3600
-                    was_charging  = (prev_charging or level_rose or near_thresh) and not level_dropped
+                    # If AC state *changed* across the gap (or either side is
+                    # unknown), we genuinely cannot tell what happened during
+                    # the gap — plugged, unplugged, both at different points?
+                    # Mark as uncertain (charging=None) so the chart renders
+                    # it in grey rather than guessing green/blue.
+                    ac_changed = (prev_ac is not None and cur_ac is not None
+                                  and prev_ac != cur_ac)
+                    ac_unknown = (prev_ac is None or cur_ac is None)
+                    if ac_changed or ac_unknown:
+                        was_charging = None  # uncertain
+                    else:
+                        was_charging = (prev_charging or level_rose or near_thresh) and not level_dropped
                     data.append({"ts": datetime.fromisoformat(prev_ts),
                                  "capacity_pct": prev_cap, "power_w": None,
                                  "charging": was_charging, "gap": True})
@@ -56,8 +70,8 @@ def _parse_rows(rows, charge_end=100):
             except ValueError:
                 log.warning("Malformed timestamp in battery_log: %r or %r", prev_ts, ts)
         prev_ts = ts
-        ac = row["ac_online"]
-        is_charging = (ac == 1) if ac is not None else (row["status"] == "Charging")
+        prev_ac = cur_ac
+        is_charging = (cur_ac == 1) if cur_ac is not None else (row["status"] == "Charging")
         data.append({"ts": datetime.fromisoformat(ts),
                      "capacity_pct": row["capacity_pct"],
                      "power_w": round(power_w, 2),
@@ -609,7 +623,12 @@ class VoltaireWindow(Adw.ApplicationWindow):
         legend_grid = Gtk.Grid()
         legend_grid.set_column_spacing(4)
         legend_grid.set_row_spacing(2)
-        for row_i, (color_css, text) in enumerate([("#3584e4", "On Battery"), ("#2ec27e", "Charging")]):
+        legend_entries = [
+            ("#3584e4", "On Battery"),
+            ("#2ec27e", "Charging"),
+            ("#808080", "AC state uncertain"),
+        ]
+        for row_i, (color_css, text) in enumerate(legend_entries):
             swatch = Gtk.Label()
             swatch.set_markup(f'<span background="{color_css}">  </span>')
             swatch.set_halign(Gtk.Align.END)
@@ -696,16 +715,35 @@ class VoltaireWindow(Adw.ApplicationWindow):
             is_charging = (ac == 1) if ac is not None else (anchor_row["status"] == "Charging")
 
             # Infer charging across the gap between anchor and first real data point.
-            # Same logic as _parse_rows internal gap handling.
+            # Same logic as _parse_rows internal gap handling — including the
+            # "AC state changed across gap → mark as uncertain" rule.
             if self._history_data:
                 first = self._history_data[0]
-                prev_cap   = anchor_row["capacity_pct"]
-                resume_cap = first["capacity_pct"]
-                level_rose    = resume_cap > prev_cap + 2
-                level_dropped = resume_cap < prev_cap - 1
-                gap_secs = (first["ts"] - datetime.fromisoformat(anchor_row["timestamp"])).total_seconds()
-                near_thresh = resume_cap >= charge_end - 3 and gap_secs > 3600
-                charged = (is_charging or level_rose or near_thresh) and not level_dropped
+                # Find the ac_online of the first real (non-gap) row so we can
+                # check for state change across the anchor gap.
+                first_real_ac = None
+                for pt in self._history_data:
+                    if not pt.get("gap"):
+                        # We didn't carry ac_online through _parse_rows, but
+                        # pt["charging"] on a non-gap row reflects it directly.
+                        first_real_ac = 1 if pt["charging"] else 0
+                        break
+
+                anchor_ac = ac
+                ac_changed = (anchor_ac is not None and first_real_ac is not None
+                              and anchor_ac != first_real_ac)
+                ac_unknown = (anchor_ac is None or first_real_ac is None)
+
+                if ac_changed or ac_unknown:
+                    charged = None  # uncertain — render grey
+                else:
+                    prev_cap   = anchor_row["capacity_pct"]
+                    resume_cap = first["capacity_pct"]
+                    level_rose    = resume_cap > prev_cap + 2
+                    level_dropped = resume_cap < prev_cap - 1
+                    gap_secs = (first["ts"] - datetime.fromisoformat(anchor_row["timestamp"])).total_seconds()
+                    near_thresh = resume_cap >= charge_end - 3 and gap_secs > 3600
+                    charged = (is_charging or level_rose or near_thresh) and not level_dropped
             else:
                 charged = is_charging
 
@@ -718,10 +756,12 @@ class VoltaireWindow(Adw.ApplicationWindow):
                 "gap": False,
             }
 
-            if self._history_data and charged:
-                # Insert a gap sentinel pair so the level line draws as charging-coloured
-                # across the entire stretch from cutoff to first real data point,
-                # matching how _parse_rows handles internal suspend gaps.
+            if self._history_data and charged is not False:
+                # Insert a gap sentinel pair so the level line draws with the
+                # inferred state (green=charging, grey=uncertain) across the
+                # stretch from cutoff to first real data point. For a clearly
+                # discharging stretch (charged=False) we skip this — the
+                # default blue line rendering is already correct.
                 first = self._history_data[0]
                 self._history_data.insert(0, {
                     "ts": first["ts"],
@@ -765,11 +805,16 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
     def _draw_level_chart(self, area, cr, width, height):
         hours = {"24h": 24, "48h": 48, "7d": 168}[self.history_window]
+        def _level_color(pt):
+            c = pt["charging"]
+            if c is None:
+                return COL_UNKN
+            return COL_CHRG if c else COL_BATT
         _draw_chart(
             cr, width, height, self._history_data,
             y_min=0, y_max=100, y_label="%",
             dark=self._is_dark(),
-            get_color=lambda pt: COL_CHRG if pt["charging"] else COL_BATT,
+            get_color=_level_color,
             get_value=lambda pt: pt["capacity_pct"],
             show_fill=True,
             t_min_override=self._history_t_min,

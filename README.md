@@ -53,7 +53,7 @@ Voltaire is a battery hub with four views:
 ### History
 - Battery level over time (24-hour, 48-hour, weekly views)
 - Power draw trends
-- Charging/discharging segments colour-coded (blue = on battery, green = charging)
+- Charging/discharging segments colour-coded (blue = on battery, green = charging, grey = AC state uncertain across a data gap)
 - Suspend gap handling with charging inference across gaps
 - Gap periods shown as dashed lines with faint fill — inferred, not measured
 - Anchor point at window boundary extrapolated from last known reading
@@ -154,6 +154,16 @@ python3 -m voltaire.app
 /sys/class/power_supply/BAT0/charge_control_start_threshold  # Charge start threshold
 /sys/class/power_supply/BAT0/charge_control_end_threshold    # Charge end threshold
 ```
+
+## Known Limitations
+
+### AC state reporting on Intel Core Ultra laptops
+
+On some recent Intel Core Ultra (Lunar Lake / Meteor Lake) laptops — including the ThinkPad X13 Gen 6 that Voltaire is developed on — the kernel can occasionally report `ac_online=0` and `status=Discharging` while the laptop is physically plugged in and actually charging. This typically happens during or after an `s2idle` suspend cycle, and is traceable to USB-C Power Delivery negotiation bugs in the platform firmware or kernel USB-C stack. Look for `typec port1-partner: PM: parent port1 should not be sleeping` in `dmesg` / `journalctl` — that's the signature.
+
+Voltaire can only record what the kernel reports. When the AC state changes across a suspend gap (or either end is unknown), the History chart renders that gap in **grey** rather than guessing green (charging) or blue (on battery). This makes it visually obvious when the underlying data isn't reliable enough to commit to an interpretation.
+
+If you see unexpected grey segments overnight despite definitely being plugged in, the kernel reporting — not Voltaire — is the source of the confusion.
 
 ## Roadmap
 
