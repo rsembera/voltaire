@@ -1222,6 +1222,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         if status != "Discharging":
             self.drain_current_suffix.set_label("— (charging)")
             self.drain_session_suffix.set_label("— (charging)")
+            self.drain_session_row.set_subtitle("Current awake stretch on battery")
             return
 
         bat = read_battery()
@@ -1262,6 +1263,15 @@ class VoltaireWindow(Adw.ApplicationWindow):
                 t_last  = datetime.fromisoformat(session[-1]["timestamp"])
                 elapsed_hours = (t_last - t_first).total_seconds() / 3600
                 drain = session[0]["capacity_pct"] - session[-1]["capacity_pct"]
+                # Format the elapsed time for the subtitle: e.g. "57 min on battery"
+                # for short sessions, "2h 14m on battery" once past the hour mark.
+                if elapsed_hours < 1:
+                    elapsed_str = f"{int(elapsed_hours * 60)} min on battery"
+                else:
+                    h = int(elapsed_hours)
+                    m = int((elapsed_hours - h) * 60)
+                    elapsed_str = f"{h}h {m:02d}m on battery"
+                self.drain_session_row.set_subtitle(elapsed_str)
                 if elapsed_hours > 0.05 and drain > 0:
                     self.drain_session_suffix.set_label(f"{drain/elapsed_hours:.1f}%/hr")
                 else:
