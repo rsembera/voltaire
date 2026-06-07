@@ -1,42 +1,55 @@
-"""Read battery and process data from /sys and /proc."""
+"""Read battery and process data from /sys and /proc.
+
+Battery and AC adapter paths are re-scanned on every read rather than cached
+at import time, so devices that appear or disappear at runtime (docks,
+hot-swappable second batteries, the app starting before udev settles) are
+picked up without a restart. A scan is a handful of small sysfs reads —
+negligible next to the 5s/60s polling intervals.
+
+Multi-battery systems (e.g. dual-battery ThinkPads) are aggregated into a
+single logical battery: energies and power are summed, status is combined,
+and capacity is energy-weighted across packs.
+"""
 
 from pathlib import Path
 
 POWER_SUPPLY_PATH = Path("/sys/class/power_supply")
 
+_BATTERY_KEYS = [
+    "capacity_pct", "status", "energy_now_uwh", "energy_full_uwh",
+    "energy_full_design_uwh", "power_now_uw", "voltage_now_uv",
+    "cycle_count", "charge_start_threshold", "charge_end_threshold",
+    "ac_online",
+]
 
-def _find_battery():
-    """Auto-detect the battery path under /sys/class/power_supply/."""
+
+def _supplies_of_type(wanted):
+    """Yield power-supply paths of the given sysfs type, freshly scanned."""
     if not POWER_SUPPLY_PATH.exists():
-        return None
+        return
     for candidate in sorted(POWER_SUPPLY_PATH.iterdir()):
-        type_file = candidate / "type"
-        if type_file.exists():
-            try:
-                if type_file.read_text().strip() == "Battery":
-                    return candidate
-            except (PermissionError, OSError):
-                continue
+        try:
+            if (candidate / "type").read_text().strip() == wanted:
+                yield candidate
+        except OSError:
+            continue
+
+
+def find_batteries():
+    """Return all battery paths under /sys/class/power_supply/."""
+    return list(_supplies_of_type("Battery"))
+
+
+def find_ac_adapter():
+    """Return the first AC adapter path, or None."""
+    for candidate in _supplies_of_type("Mains"):
+        return candidate
     return None
 
 
-def _find_ac_adapter():
-    """Auto-detect the AC adapter path under /sys/class/power_supply/."""
-    if not POWER_SUPPLY_PATH.exists():
-        return None
-    for candidate in sorted(POWER_SUPPLY_PATH.iterdir()):
-        type_file = candidate / "type"
-        if type_file.exists():
-            try:
-                if type_file.read_text().strip() == "Mains":
-                    return candidate
-            except (PermissionError, OSError):
-                continue
-    return None
-
-
-BAT_PATH = _find_battery()
-AC_PATH = _find_ac_adapter()
+def battery_present():
+    """True if at least one battery is currently detected."""
+    return bool(find_batteries())
 
 
 def _read_int(filepath):
@@ -59,55 +72,119 @@ def _read_str(filepath):
         return None
 
 
-def read_battery():
-    """Read current battery state. Returns a dict of values."""
-    if BAT_PATH is None:
-        return {k: None for k in [
-            "capacity_pct", "status", "energy_now_uwh", "energy_full_uwh",
-            "energy_full_design_uwh", "power_now_uw", "voltage_now_uv",
-            "cycle_count", "charge_start_threshold", "charge_end_threshold", "ac_online",
-        ]}
-    voltage_now = _read_int(BAT_PATH / "voltage_now")
-    energy_now = _read_int(BAT_PATH / "energy_now")
-    energy_full = _read_int(BAT_PATH / "energy_full")
-    energy_full_design = _read_int(BAT_PATH / "energy_full_design")
-    power_now = _read_int(BAT_PATH / "power_now")
+def _read_one_battery(bat_path):
+    """Read a single battery's state, normalising charge_* to energy_*."""
+    voltage_now = _read_int(bat_path / "voltage_now")
+    energy_now = _read_int(bat_path / "energy_now")
+    energy_full = _read_int(bat_path / "energy_full")
+    energy_full_design = _read_int(bat_path / "energy_full_design")
+    power_now = _read_int(bat_path / "power_now")
 
     # Fallback for batteries that report charge (µAh) instead of energy (µWh).
     # Convert using a reference voltage: voltage_min_design preferred (constant,
     # so the health ratio energy_full/energy_full_design stays consistent),
     # falling back to the instantaneous voltage.
     if energy_now is None or energy_full is None or energy_full_design is None:
-        v_ref = _read_int(BAT_PATH / "voltage_min_design") or voltage_now
+        v_ref = _read_int(bat_path / "voltage_min_design") or voltage_now
         if v_ref:
             def _uah_to_uwh(uah):
                 return uah * v_ref // 1_000_000 if uah is not None else None
             if energy_now is None:
-                energy_now = _uah_to_uwh(_read_int(BAT_PATH / "charge_now"))
+                energy_now = _uah_to_uwh(_read_int(bat_path / "charge_now"))
             if energy_full is None:
-                energy_full = _uah_to_uwh(_read_int(BAT_PATH / "charge_full"))
+                energy_full = _uah_to_uwh(_read_int(bat_path / "charge_full"))
             if energy_full_design is None:
                 energy_full_design = _uah_to_uwh(
-                    _read_int(BAT_PATH / "charge_full_design"))
+                    _read_int(bat_path / "charge_full_design"))
 
     # Fallback for batteries that report current (µA) instead of power (µW).
     if power_now is None and voltage_now:
-        current_now = _read_int(BAT_PATH / "current_now")
+        current_now = _read_int(bat_path / "current_now")
         if current_now is not None:
             power_now = abs(current_now) * voltage_now // 1_000_000
 
     return {
-        "capacity_pct": _read_int(BAT_PATH / "capacity"),
-        "status": _read_str(BAT_PATH / "status"),
+        "capacity_pct": _read_int(bat_path / "capacity"),
+        "status": _read_str(bat_path / "status"),
         "energy_now_uwh": energy_now,
         "energy_full_uwh": energy_full,
         "energy_full_design_uwh": energy_full_design,
         "power_now_uw": power_now,
         "voltage_now_uv": voltage_now,
-        "cycle_count": _read_int(BAT_PATH / "cycle_count"),
-        "charge_start_threshold": _read_int(BAT_PATH / "charge_control_start_threshold"),
-        "charge_end_threshold": _read_int(BAT_PATH / "charge_control_end_threshold"),
-        "ac_online": _read_int(AC_PATH / "online") if AC_PATH else None,
+        "cycle_count": _read_int(bat_path / "cycle_count"),
+        "charge_start_threshold": _read_int(bat_path / "charge_control_start_threshold"),
+        "charge_end_threshold": _read_int(bat_path / "charge_control_end_threshold"),
+    }
+
+
+def _sum_or_none(values):
+    vals = [v for v in values if v is not None]
+    return sum(vals) if vals else None
+
+
+def _first_not_none(values):
+    for v in values:
+        if v is not None:
+            return v
+    return None
+
+
+def read_battery():
+    """Read current battery state, aggregated across all batteries.
+
+    Returns a dict of values (all None if no battery is present).
+    """
+    bats = find_batteries()
+    if not bats:
+        return {k: None for k in _BATTERY_KEYS}
+
+    readings = [_read_one_battery(p) for p in bats]
+    ac_path = find_ac_adapter()
+
+    energy_now = _sum_or_none(r["energy_now_uwh"] for r in readings)
+    energy_full = _sum_or_none(r["energy_full_uwh"] for r in readings)
+    energy_full_design = _sum_or_none(r["energy_full_design_uwh"] for r in readings)
+    power_now = _sum_or_none(r["power_now_uw"] for r in readings)
+
+    # Capacity: trust the kernel's reading for a single battery; for multiple
+    # batteries derive an energy-weighted total, falling back to a plain mean.
+    if len(readings) == 1:
+        capacity = readings[0]["capacity_pct"]
+    elif energy_now is not None and energy_full:
+        capacity = round(energy_now / energy_full * 100)
+    else:
+        caps = [r["capacity_pct"] for r in readings if r["capacity_pct"] is not None]
+        capacity = round(sum(caps) / len(caps)) if caps else None
+
+    # Status: dual-battery systems charge/discharge one pack at a time, so
+    # an active state on any pack describes the system. Priority order:
+    # Charging > Discharging > Not charging > Full.
+    statuses = [r["status"] for r in readings if r["status"]]
+    status = None
+    for s in ("Charging", "Discharging", "Not charging", "Full"):
+        if s in statuses:
+            status = s
+            break
+    if status is None and statuses:
+        status = statuses[0]
+
+    return {
+        "capacity_pct": capacity,
+        "status": status,
+        "energy_now_uwh": energy_now,
+        "energy_full_uwh": energy_full,
+        "energy_full_design_uwh": energy_full_design,
+        "power_now_uw": power_now,
+        # Display-only fields: first battery's voltage; the highest (most
+        # worn) cycle count; first available thresholds.
+        "voltage_now_uv": _first_not_none(r["voltage_now_uv"] for r in readings),
+        "cycle_count": max((r["cycle_count"] for r in readings
+                            if r["cycle_count"] is not None), default=None),
+        "charge_start_threshold": _first_not_none(
+            r["charge_start_threshold"] for r in readings),
+        "charge_end_threshold": _first_not_none(
+            r["charge_end_threshold"] for r in readings),
+        "ac_online": _read_int(ac_path / "online") if ac_path else None,
     }
 
 

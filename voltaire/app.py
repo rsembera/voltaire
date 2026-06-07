@@ -3,7 +3,7 @@
 import sys
 import math
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -11,7 +11,7 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Gtk, Adw, GLib
 from voltaire.config import load as load_config, get_config_path
-from voltaire.reader import read_battery, BAT_PATH
+from voltaire.reader import read_battery, battery_present
 from voltaire.database import get_connection, init_db
 
 log = logging.getLogger(__name__)
@@ -26,6 +26,20 @@ ALPHA_FILL = 0.18
 PAD_L, PAD_R, PAD_T, PAD_B = 58, 48, 12, 36   # chart margins
 
 
+def _ts_local(s):
+    """Parse a stored UTC timestamp into an aware local datetime.
+
+    Timestamps are stored in UTC (DST-proof ordering); the UI displays
+    local time. Aware datetimes keep .timestamp() and subtraction correct.
+    """
+    return datetime.fromisoformat(s).replace(tzinfo=timezone.utc).astimezone()
+
+
+def _utc_str(dt):
+    """Format an aware datetime as a stored-format UTC string for queries."""
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+
+
 def _parse_rows(rows, charge_end=100):
     """Convert DB rows to list of dicts, inserting gap sentinels."""
     data = []
@@ -37,8 +51,8 @@ def _parse_rows(rows, charge_end=100):
         cur_ac = row["ac_online"]
         if prev_ts:
             try:
-                t1 = datetime.fromisoformat(prev_ts)
-                t2 = datetime.fromisoformat(ts)
+                t1 = _ts_local(prev_ts)
+                t2 = _ts_local(ts)
                 gap = (t2 - t1).total_seconds()
                 if gap > 150:
                     prev_cap      = data[-1]["capacity_pct"] if data else 0
@@ -59,10 +73,10 @@ def _parse_rows(rows, charge_end=100):
                         was_charging = None  # uncertain
                     else:
                         was_charging = (prev_charging or level_rose or near_thresh) and not level_dropped
-                    data.append({"ts": datetime.fromisoformat(prev_ts),
+                    data.append({"ts": t1,
                                  "capacity_pct": prev_cap, "power_w": None,
                                  "charging": was_charging, "gap": True})
-                    data.append({"ts": datetime.fromisoformat(ts),
+                    data.append({"ts": t2,
                                  "capacity_pct": resume_cap, "power_w": None,
                                  "charging": was_charging, "gap": True})
             except ValueError:
@@ -70,7 +84,7 @@ def _parse_rows(rows, charge_end=100):
         prev_ts = ts
         prev_ac = cur_ac
         is_charging = (cur_ac == 1) if cur_ac is not None else (row["status"] == "Charging")
-        data.append({"ts": datetime.fromisoformat(ts),
+        data.append({"ts": _ts_local(ts),
                      "capacity_pct": row["capacity_pct"],
                      "power_w": round(power_w, 2),
                      "charging": is_charging, "gap": False})
@@ -256,7 +270,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         header.set_title_widget(switcher)
         self.box.append(self.stack)
 
-        if BAT_PATH is None:
+        if not battery_present():
             self._build_no_battery()
             return
 
@@ -459,7 +473,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         with open(path, "w", newline="") as f:
             writer = csv.writer(f)
             writer.writerow([
-                "timestamp", "capacity_pct", "status", "ac_online",
+                "timestamp_utc", "capacity_pct", "status", "ac_online",
                 "power_w", "energy_now_wh", "energy_full_wh",
             ])
             for row in rows:
@@ -685,7 +699,9 @@ class VoltaireWindow(Adw.ApplicationWindow):
     def _load_history_data(self):
         """Query DB, filter to current window, store, and queue redraws."""
         hours = {"24h": 24, "48h": 48, "7d": 168}[self.history_window]
-        now = datetime.now()
+        # Aware local datetimes throughout — parsed DB rows are aware (see
+        # _ts_local), and mixing naive/aware datetimes raises on subtraction.
+        now = datetime.now().astimezone()
         cutoff = now - timedelta(hours=hours)
         self._history_t_min = cutoff.timestamp()
         self._history_t_max = now.timestamp()
@@ -693,16 +709,15 @@ class VoltaireWindow(Adw.ApplicationWindow):
         bat = read_battery()
         charge_end = bat.get("charge_end_threshold") or 100
 
-        # NB: stored timestamps are ISO-8601 with a 'T' separator — the query
-        # parameter must match, or string comparison breaks for same-day rows
-        # ('T' sorts after space, so a space-separated cutoff lets every row
-        # from the cutoff *date* through regardless of time).
+        # NB: stored timestamps are UTC ISO-8601 with a 'T' separator — the
+        # query parameter must match both the timezone and the separator, or
+        # string comparison silently returns the wrong rows.
         rows = self.conn.execute(
             """SELECT timestamp, capacity_pct, power_now_uw, status, ac_online
                FROM battery_log
                WHERE timestamp > ?
                ORDER BY timestamp ASC""",
-            (cutoff.strftime("%Y-%m-%dT%H:%M:%S"),),
+            (_utc_str(cutoff),),
         ).fetchall()
 
         self._history_data = _parse_rows(rows, charge_end)
@@ -715,7 +730,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
                FROM battery_log
                WHERE timestamp <= ?
                ORDER BY timestamp DESC LIMIT 1""",
-            (cutoff.strftime("%Y-%m-%dT%H:%M:%S"),),
+            (_utc_str(cutoff),),
         ).fetchone()
         if anchor_row:
             ac = anchor_row["ac_online"]
@@ -748,7 +763,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
                     resume_cap = first["capacity_pct"]
                     level_rose    = resume_cap > prev_cap + 2
                     level_dropped = resume_cap < prev_cap - 1
-                    gap_secs = (first["ts"] - datetime.fromisoformat(anchor_row["timestamp"])).total_seconds()
+                    gap_secs = (first["ts"] - _ts_local(anchor_row["timestamp"])).total_seconds()
                     near_thresh = resume_cap >= charge_end - 3 and gap_secs > 3600
                     charged = (is_charging or level_rose or near_thresh) and not level_dropped
             else:
@@ -929,8 +944,10 @@ class VoltaireWindow(Adw.ApplicationWindow):
     def _load_health_history(self):
         """Query daily average full capacity for the health trend chart."""
         MIN_DAYS = 7
+        # Timestamps are stored UTC; group by *local* day so the daily
+        # averages line up with the user's calendar days.
         rows = self.conn.execute(
-            """SELECT DATE(timestamp) as day,
+            """SELECT DATE(timestamp, 'localtime') as day,
                       AVG(CAST(energy_full_uwh AS REAL)) as avg_full
                FROM battery_log
                WHERE energy_full_uwh IS NOT NULL
@@ -1131,14 +1148,14 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
         interval = "-1 hour" if self.proc_time_window == "1h" else "-24 hours"
         # Use strftime with the same format the daemon writes timestamps in.
-        # Stored timestamps use ISO-8601 with a 'T' separator; SQLite's default
-        # datetime() uses a space, which breaks string comparison for same-day
-        # rows (the 'T' character sorts after space, so older rows slip through).
+        # Stored timestamps are UTC ISO-8601 with a 'T' separator; SQLite's
+        # default datetime() uses a space, which breaks string comparison for
+        # same-day rows ('T' sorts after space, so older rows slip through).
         rows = self.conn.execute(
             """SELECT name, SUM(cpu_time_ms) as total_cpu,
                       COUNT(DISTINCT timestamp) as samples
                FROM process_log
-               WHERE timestamp > strftime('%Y-%m-%dT%H:%M:%S', 'now', ?, 'localtime')
+               WHERE timestamp > strftime('%Y-%m-%dT%H:%M:%S', 'now', ?)
                GROUP BY name ORDER BY total_cpu DESC LIMIT 15""",
             (interval,),
         ).fetchall()
@@ -1264,15 +1281,15 @@ class VoltaireWindow(Adw.ApplicationWindow):
             if len(session_rows) >= 2:
                 session_start_idx = 0
                 for i in range(len(session_rows) - 1, 0, -1):
-                    t1 = datetime.fromisoformat(session_rows[i - 1]["timestamp"])
-                    t2 = datetime.fromisoformat(session_rows[i]["timestamp"])
+                    t1 = _ts_local(session_rows[i - 1]["timestamp"])
+                    t2 = _ts_local(session_rows[i]["timestamp"])
                     if (t2 - t1).total_seconds() > 150:
                         session_start_idx = i
                         break
                 session = session_rows[session_start_idx:]
 
-                t_first = datetime.fromisoformat(session[0]["timestamp"])
-                t_last  = datetime.fromisoformat(session[-1]["timestamp"])
+                t_first = _ts_local(session[0]["timestamp"])
+                t_last  = _ts_local(session[-1]["timestamp"])
                 elapsed_hours = (t_last - t_first).total_seconds() / 3600
                 drain = session[0]["capacity_pct"] - session[-1]["capacity_pct"]
                 # Format the elapsed time for the subtitle: e.g. "57 min on battery"

@@ -4,6 +4,15 @@ import sqlite3
 import os
 from pathlib import Path
 
+# Schema history:
+#   v1 (implicit, user_version=0): timestamps in localtime, unused cpu_pct column
+#   v2: timestamps in UTC (displayed in local time by the UI), cpu_pct dropped
+#
+# Localtime timestamps break ordering across the DST fall-back hour. Mixing
+# old localtime rows with new UTC rows would scramble the charts, so upgrading
+# from v1 wipes the tables instead of migrating (pre-release test data only).
+SCHEMA_VERSION = 2
+
 
 def get_db_path():
     """Return path to Voltaire's SQLite database, following XDG conventions."""
@@ -24,11 +33,18 @@ def get_connection(db_path=None):
 
 
 def init_db(conn):
-    """Create all tables if they don't exist."""
+    """Create all tables if they don't exist, wiping pre-UTC data if found."""
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version < SCHEMA_VERSION:
+        conn.executescript("""
+            DROP TABLE IF EXISTS battery_log;
+            DROP TABLE IF EXISTS process_log;
+        """)
+
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS battery_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            timestamp TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now', 'localtime')),
+            timestamp TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
             capacity_pct INTEGER NOT NULL,
             status TEXT NOT NULL,
             energy_now_uwh INTEGER,
@@ -44,11 +60,10 @@ def init_db(conn):
 
         CREATE TABLE IF NOT EXISTS process_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            timestamp TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now', 'localtime')),
+            timestamp TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
             pid INTEGER NOT NULL,
             name TEXT NOT NULL,
-            cpu_time_ms INTEGER NOT NULL,
-            cpu_pct REAL
+            cpu_time_ms INTEGER NOT NULL
         );
 
         CREATE INDEX IF NOT EXISTS idx_battery_log_timestamp
@@ -57,5 +72,5 @@ def init_db(conn):
         CREATE INDEX IF NOT EXISTS idx_process_log_timestamp
             ON process_log(timestamp);
     """)
+    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
-

@@ -37,7 +37,7 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 - Minimal dependencies — no matplotlib, numpy, scipy, or scientific stack bloat
 - Native GNOME look and feel via GTK4 + Libadwaita
 - One app, one job: everything about your battery in one place
-- Reads directly from `/sys/class/power_supply/BAT0/` — no abstraction layers
+- Reads directly from `/sys/class/power_supply/` — no abstraction layers
 
 ## App Layout
 
@@ -92,8 +92,10 @@ If editing manually, restart the daemon to apply: `systemctl --user restart volt
 ### Data Collection Daemon
 - Lightweight Python systemd user service
 - Logs battery stats and the top 20 processes (by per-interval CPU delta) to SQLite every 60 seconds
-- Reads from `/sys/class/power_supply/BAT0/` and `/proc/`
+- Reads from `/sys/class/power_supply/` and `/proc/`
+- Multi-battery systems aggregated into one logical battery (summed energies, energy-weighted capacity); detection re-scans `/sys` on every read, so hotplugged batteries and adapters are picked up live
 - Database at `~/.local/share/voltaire/voltaire.db` (XDG-compliant)
+- Timestamps stored in UTC (DST-proof); displayed in local time
 - WAL mode for concurrent read/write
 
 ### UI: GTK4 + Libadwaita (Native)
@@ -156,6 +158,8 @@ python3 -m voltaire.app
 ```
 
 On batteries that report charge (µAh) rather than energy (µWh), Voltaire falls back to `charge_now` / `charge_full` / `charge_full_design` and `current_now`, converting to energy using `voltage_min_design` (or the instantaneous voltage if unavailable).
+
+On systems with more than one battery, all packs are read and aggregated: energies and power draw are summed, capacity is energy-weighted, and the combined status reflects whichever pack is active (charging or discharging).
 
 ## Known Limitations
 

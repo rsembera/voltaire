@@ -242,10 +242,11 @@ def prune_old_data(conn):
     Use strftime with 'T' separator to match the format the daemon writes
     timestamps in (see database.py). SQLite's default datetime() uses a
     space separator, which breaks string comparison across the same day.
+    Timestamps are stored in UTC (no 'localtime' modifier).
     """
     try:
-        conn.execute("DELETE FROM battery_log WHERE timestamp < strftime('%Y-%m-%dT%H:%M:%S', 'now', '-30 days', 'localtime')")
-        conn.execute("DELETE FROM process_log WHERE timestamp < strftime('%Y-%m-%dT%H:%M:%S', 'now', '-30 days', 'localtime')")
+        conn.execute("DELETE FROM battery_log WHERE timestamp < strftime('%Y-%m-%dT%H:%M:%S', 'now', '-30 days')")
+        conn.execute("DELETE FROM process_log WHERE timestamp < strftime('%Y-%m-%dT%H:%M:%S', 'now', '-30 days')")
         conn.commit()
         log.info("Pruned entries older than 30 days")
     except Exception:
@@ -292,21 +293,6 @@ def main():
     # a daemon that runs for months would otherwise never prune again.
     prune_old_data(conn)
     last_prune = time.time()
-
-    # One-time cleanup: old process_log rows stored lifetime cumulative CPU time
-    # rather than per-interval deltas. Wipe them once so the Processes tab isn't
-    # polluted by bad historical data. The marker file ensures this only runs once.
-    from voltaire.database import get_db_path
-    marker = get_db_path().parent / ".process_log_delta_migration_done"
-    if not marker.exists():
-        try:
-            conn.execute("DELETE FROM process_log")
-            conn.commit()
-            marker.parent.mkdir(parents=True, exist_ok=True)
-            marker.touch()
-            log.info("Migrated process_log: cleared old cumulative-CPU rows")
-        except Exception:
-            log.exception("Error during process_log migration")
 
     log.info("Voltaire daemon started (interval: %ds)", interval)
 
