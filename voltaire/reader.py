@@ -40,10 +40,14 @@ AC_PATH = _find_ac_adapter()
 
 
 def _read_int(filepath):
-    """Read an integer from a sysfs file, returning None on failure."""
+    """Read an integer from a sysfs file, returning None on failure.
+
+    OSError covers FileNotFoundError/PermissionError as well as EIO/ENODEV,
+    which sysfs can raise around suspend/resume or device removal.
+    """
     try:
         return int(filepath.read_text().strip())
-    except (FileNotFoundError, ValueError, PermissionError):
+    except (OSError, ValueError):
         return None
 
 
@@ -51,7 +55,7 @@ def _read_str(filepath):
     """Read a string from a sysfs file, returning None on failure."""
     try:
         return filepath.read_text().strip()
-    except (FileNotFoundError, PermissionError):
+    except OSError:
         return None
 
 
@@ -63,14 +67,43 @@ def read_battery():
             "energy_full_design_uwh", "power_now_uw", "voltage_now_uv",
             "cycle_count", "charge_start_threshold", "charge_end_threshold", "ac_online",
         ]}
+    voltage_now = _read_int(BAT_PATH / "voltage_now")
+    energy_now = _read_int(BAT_PATH / "energy_now")
+    energy_full = _read_int(BAT_PATH / "energy_full")
+    energy_full_design = _read_int(BAT_PATH / "energy_full_design")
+    power_now = _read_int(BAT_PATH / "power_now")
+
+    # Fallback for batteries that report charge (µAh) instead of energy (µWh).
+    # Convert using a reference voltage: voltage_min_design preferred (constant,
+    # so the health ratio energy_full/energy_full_design stays consistent),
+    # falling back to the instantaneous voltage.
+    if energy_now is None or energy_full is None or energy_full_design is None:
+        v_ref = _read_int(BAT_PATH / "voltage_min_design") or voltage_now
+        if v_ref:
+            def _uah_to_uwh(uah):
+                return uah * v_ref // 1_000_000 if uah is not None else None
+            if energy_now is None:
+                energy_now = _uah_to_uwh(_read_int(BAT_PATH / "charge_now"))
+            if energy_full is None:
+                energy_full = _uah_to_uwh(_read_int(BAT_PATH / "charge_full"))
+            if energy_full_design is None:
+                energy_full_design = _uah_to_uwh(
+                    _read_int(BAT_PATH / "charge_full_design"))
+
+    # Fallback for batteries that report current (µA) instead of power (µW).
+    if power_now is None and voltage_now:
+        current_now = _read_int(BAT_PATH / "current_now")
+        if current_now is not None:
+            power_now = abs(current_now) * voltage_now // 1_000_000
+
     return {
         "capacity_pct": _read_int(BAT_PATH / "capacity"),
         "status": _read_str(BAT_PATH / "status"),
-        "energy_now_uwh": _read_int(BAT_PATH / "energy_now"),
-        "energy_full_uwh": _read_int(BAT_PATH / "energy_full"),
-        "energy_full_design_uwh": _read_int(BAT_PATH / "energy_full_design"),
-        "power_now_uw": _read_int(BAT_PATH / "power_now"),
-        "voltage_now_uv": _read_int(BAT_PATH / "voltage_now"),
+        "energy_now_uwh": energy_now,
+        "energy_full_uwh": energy_full,
+        "energy_full_design_uwh": energy_full_design,
+        "power_now_uw": power_now,
+        "voltage_now_uv": voltage_now,
         "cycle_count": _read_int(BAT_PATH / "cycle_count"),
         "charge_start_threshold": _read_int(BAT_PATH / "charge_control_start_threshold"),
         "charge_end_threshold": _read_int(BAT_PATH / "charge_control_end_threshold"),
@@ -81,7 +114,9 @@ def read_battery():
 def read_processes():
     """Read per-process CPU time from /proc. Returns list of dicts.
 
-    Only includes processes with >0 CPU time to keep the log manageable.
+    Returns ALL processes with >0 cumulative CPU time. Top-N selection is
+    the daemon's job — it must happen on per-interval deltas, not lifetime
+    totals, or briefly-busy processes never get logged at all.
     """
     import os
 
@@ -110,10 +145,8 @@ def read_processes():
                 "name": comm,
                 "cpu_time_ms": cpu_time_ms,
             })
-        except (FileNotFoundError, PermissionError, ValueError, IndexError):
+        except (OSError, ValueError, IndexError):
             # Process disappeared or unreadable — skip
             continue
 
-    # Sort by CPU time descending, keep top 20
-    processes.sort(key=lambda p: p["cpu_time_ms"], reverse=True)
-    return processes[:20]
+    return processes

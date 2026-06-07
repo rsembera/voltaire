@@ -3,15 +3,13 @@
 import sys
 import math
 import logging
-import os
-import signal
 from datetime import datetime, timedelta
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 
-from gi.repository import Gtk, Adw, GLib, Gdk
+from gi.repository import Gtk, Adw, GLib
 from voltaire.config import load as load_config, get_config_path
 from voltaire.reader import read_battery, BAT_PATH
 from voltaire.database import get_connection, init_db
@@ -381,7 +379,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         win.present()
 
     def _save_preferences(self, _btn, win, notif_row, low_row, crit_row, interval_row):
-        """Write config file and send SIGHUP to the daemon."""
+        """Write config file and restart the daemon via systemctl."""
         import configparser
 
         cfg = configparser.ConfigParser()
@@ -465,9 +463,10 @@ class VoltaireWindow(Adw.ApplicationWindow):
                 "power_w", "energy_now_wh", "energy_full_wh",
             ])
             for row in rows:
-                power_w       = row["power_now_uw"]  / 1_000_000 if row["power_now_uw"]  else ""
-                energy_now_wh = row["energy_now_uwh"] / 1_000_000 if row["energy_now_uwh"] else ""
-                energy_full_wh = row["energy_full_uwh"] / 1_000_000 if row["energy_full_uwh"] else ""
+                # 'is not None' — a legitimate 0 reading must not become a blank cell
+                power_w        = row["power_now_uw"]   / 1_000_000 if row["power_now_uw"]   is not None else ""
+                energy_now_wh  = row["energy_now_uwh"]  / 1_000_000 if row["energy_now_uwh"]  is not None else ""
+                energy_full_wh = row["energy_full_uwh"] / 1_000_000 if row["energy_full_uwh"] is not None else ""
                 writer.writerow([
                     row["timestamp"],
                     row["capacity_pct"],
@@ -568,7 +567,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
         self.drain_current_row = Adw.ActionRow()
         self.drain_current_row.set_title("Current")
-        self.drain_current_row.set_subtitle("Based on last 10 minutes")
+        self.drain_current_row.set_subtitle("Based on current power draw")
         self.drain_current_suffix = Gtk.Label(label="—")
         self.drain_current_row.add_suffix(self.drain_current_suffix)
         drain_group.add(self.drain_current_row)
@@ -672,6 +671,10 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
     def _on_hist_window_toggled(self, btn, val):
         if not btn.get_active():
+            # Clicking the already-active button would otherwise leave all
+            # three buttons deselected — snap it back on.
+            if self.history_window == val:
+                btn.set_active(True)
             return
         for k, b in self._hist_btns.items():
             if k != val:
@@ -690,12 +693,16 @@ class VoltaireWindow(Adw.ApplicationWindow):
         bat = read_battery()
         charge_end = bat.get("charge_end_threshold") or 100
 
+        # NB: stored timestamps are ISO-8601 with a 'T' separator — the query
+        # parameter must match, or string comparison breaks for same-day rows
+        # ('T' sorts after space, so a space-separated cutoff lets every row
+        # from the cutoff *date* through regardless of time).
         rows = self.conn.execute(
             """SELECT timestamp, capacity_pct, power_now_uw, status, ac_online
                FROM battery_log
                WHERE timestamp > ?
                ORDER BY timestamp ASC""",
-            (cutoff.strftime("%Y-%m-%d %H:%M:%S"),),
+            (cutoff.strftime("%Y-%m-%dT%H:%M:%S"),),
         ).fetchall()
 
         self._history_data = _parse_rows(rows, charge_end)
@@ -708,7 +715,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
                FROM battery_log
                WHERE timestamp <= ?
                ORDER BY timestamp DESC LIMIT 1""",
-            (cutoff.strftime("%Y-%m-%d %H:%M:%S"),),
+            (cutoff.strftime("%Y-%m-%dT%H:%M:%S"),),
         ).fetchone()
         if anchor_row:
             ac = anchor_row["ac_online"]
@@ -1106,6 +1113,9 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
     def _on_proc_window_toggled(self, button, value):
         if not button.get_active():
+            # Same snap-back as the history toggles
+            if self.proc_time_window == value:
+                button.set_active(True)
             return
         self.proc_time_window = value
         if value == "1h":
@@ -1215,17 +1225,16 @@ class VoltaireWindow(Adw.ApplicationWindow):
         if bat["voltage_now_uv"] is not None:
             self.voltage_suffix.set_label(f"{bat['voltage_now_uv']/1_000_000:.3f} V")
 
-        self._update_drain_rates(status)
+        self._update_drain_rates(bat, status)
         return True
 
-    def _update_drain_rates(self, status):
+    def _update_drain_rates(self, bat, status):
         if status != "Discharging":
             self.drain_current_suffix.set_label("— (charging)")
             self.drain_session_suffix.set_label("— (charging)")
             self.drain_session_row.set_subtitle("Current awake stretch on battery")
             return
 
-        bat = read_battery()
         if bat["power_now_uw"] and bat["energy_full_uwh"] and bat["energy_full_uwh"] > 0:
             rate = (bat["power_now_uw"] / 1_000_000) / (bat["energy_full_uwh"] / 1_000_000) * 100
             self.drain_current_suffix.set_label(f"{rate:.1f}%/hr")
@@ -1239,9 +1248,12 @@ class VoltaireWindow(Adw.ApplicationWindow):
                ORDER BY id DESC LIMIT 1""").fetchone()
 
         if last_charged:
+            # IS NOT 1 (not != 1): on machines with no detected AC adapter
+            # ac_online is NULL, and NULL != 1 evaluates to NULL — which would
+            # exclude every row and leave the session average stuck forever.
             session_rows = self.conn.execute(
                 """SELECT timestamp, capacity_pct FROM battery_log
-                   WHERE timestamp > ? AND ac_online != 1 AND status = 'Discharging'
+                   WHERE timestamp > ? AND ac_online IS NOT 1 AND status = 'Discharging'
                    ORDER BY timestamp ASC""",
                 (last_charged["timestamp"],)).fetchall()
 

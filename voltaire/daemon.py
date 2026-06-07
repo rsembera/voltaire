@@ -14,11 +14,11 @@ from voltaire.config import load as load_config, write_default
 from voltaire.database import get_connection, init_db
 from voltaire.reader import read_battery, read_processes
 
-INTERVAL_SECONDS = 60  # overridden by config at runtime
+# Number of top processes (by per-interval CPU delta) logged each cycle
+TOP_N_PROCESSES = 20
 
-# Notification thresholds — overridden by config at runtime
-NOTIFY_LOW_PCT      = 20
-NOTIFY_CRITICAL_PCT = 10
+# How often to prune old rows (daemon may run for months without restart)
+PRUNE_INTERVAL_SECONDS = 24 * 3600
 
 # Per-PID CPU time tracker — holds the last raw cumulative cpu_time_ms
 # from /proc/<pid>/stat, keyed by PID. Used to compute per-interval deltas
@@ -176,7 +176,9 @@ def collect_once(conn):
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 bat["capacity_pct"],
-                bat["status"],
+                # status column is NOT NULL — don't lose the whole row just
+                # because the status file was momentarily unreadable
+                bat["status"] or "Unknown",
                 bat["energy_now_uwh"],
                 bat["energy_full_uwh"],
                 bat["energy_full_design_uwh"],
@@ -189,36 +191,40 @@ def collect_once(conn):
             ),
         )
 
-    # Process data — top 20 by CPU time
-    # cpu_time_ms from /proc/<pid>/stat is cumulative since process start.
-    # Store the per-interval *delta* so SUM() queries over a time window
-    # give CPU time used during that window, not lifetime totals.
+    # Process data — cpu_time_ms from /proc/<pid>/stat is cumulative since
+    # process start. Compute the per-interval *delta* for every process, THEN
+    # keep the top N by delta. Selecting top-N on lifetime totals (the old
+    # behaviour) meant briefly-busy processes never got logged, and PIDs
+    # bouncing in and out of the top 20 kept losing their baselines.
     processes = read_processes()
     current_seen = set()
+    deltas = []
     for proc in processes:
         pid = proc["pid"]
         current_seen.add(pid)
         raw = proc["cpu_time_ms"]
         prev = _last_cpu_time.get(pid)
+        _last_cpu_time[pid] = raw
         if prev is None:
             # First time seeing this PID since daemon start — no baseline yet,
-            # can't compute a meaningful delta. Skip this sample; baseline is
-            # set below for the next interval.
-            _last_cpu_time[pid] = raw
+            # can't compute a meaningful delta. Baseline is now set for the
+            # next interval.
             continue
         if raw < prev:
             # PID was recycled (original process exited, new process got the
-            # same PID). Treat current as the new baseline.
-            _last_cpu_time[pid] = raw
+            # same PID). Current value is the new baseline.
             continue
         delta = raw - prev
-        _last_cpu_time[pid] = raw
         if delta <= 0:
             continue  # process didn't use any CPU this interval
+        deltas.append((pid, proc["name"], delta))
+
+    deltas.sort(key=lambda d: d[2], reverse=True)
+    for pid, name, delta in deltas[:TOP_N_PROCESSES]:
         conn.execute(
             """INSERT INTO process_log (pid, name, cpu_time_ms)
                VALUES (?, ?, ?)""",
-            (pid, proc["name"], delta),
+            (pid, name, delta),
         )
 
     # Prune dead PIDs from the tracker so it doesn't grow unbounded
@@ -230,6 +236,37 @@ def collect_once(conn):
     return bat
 
 
+def prune_old_data(conn):
+    """Delete rows older than 30 days.
+
+    Use strftime with 'T' separator to match the format the daemon writes
+    timestamps in (see database.py). SQLite's default datetime() uses a
+    space separator, which breaks string comparison across the same day.
+    """
+    try:
+        conn.execute("DELETE FROM battery_log WHERE timestamp < strftime('%Y-%m-%dT%H:%M:%S', 'now', '-30 days', 'localtime')")
+        conn.execute("DELETE FROM process_log WHERE timestamp < strftime('%Y-%m-%dT%H:%M:%S', 'now', '-30 days', 'localtime')")
+        conn.commit()
+        log.info("Pruned entries older than 30 days")
+    except Exception:
+        log.exception("Error pruning old data")
+
+
+def _cfg_value(cfg, getter_name, section, key, fallback):
+    """Read a config value, falling back to a default on malformed input.
+
+    configparser's fallback= only covers *missing* keys; a present-but-bogus
+    value (e.g. interval_seconds = abc) raises ValueError, which would
+    otherwise crash the daemon into a systemd restart loop.
+    """
+    try:
+        return getattr(cfg, getter_name)(section, key)
+    except ValueError:
+        log.warning("Invalid config value for [%s] %s — using default %r",
+                    section, key, fallback)
+        return fallback
+
+
 def main():
     """Main daemon loop."""
     signal.signal(signal.SIGTERM, handle_signal)
@@ -239,10 +276,11 @@ def main():
     write_default()
     cfg = load_config()
 
-    interval    = cfg.getint("daemon", "interval_seconds")
-    notif_on    = cfg.getboolean("notifications", "enabled")
-    low_pct     = cfg.getint("notifications", "low_battery_pct")
-    critical_pct = cfg.getint("notifications", "critical_battery_pct")
+    interval     = _cfg_value(cfg, "getint", "daemon", "interval_seconds", 60)
+    notif_on     = _cfg_value(cfg, "getboolean", "notifications", "enabled", True)
+    low_pct      = _cfg_value(cfg, "getint", "notifications", "low_battery_pct", 20)
+    critical_pct = _cfg_value(cfg, "getint", "notifications", "critical_battery_pct", 10)
+    interval = max(5, interval)  # guard against zero/negative intervals
 
     log.info("Notifications %s (low=%d%%, critical=%d%%)",
              "enabled" if notif_on else "disabled", low_pct, critical_pct)
@@ -250,17 +288,10 @@ def main():
     conn = get_connection()
     init_db(conn)
 
-    # Prune old data on startup
-    # Use strftime with 'T' separator to match the format the daemon writes
-    # timestamps in (see database.py). SQLite's default datetime() uses a
-    # space separator, which breaks string comparison across the same day.
-    try:
-        conn.execute("DELETE FROM battery_log WHERE timestamp < strftime('%Y-%m-%dT%H:%M:%S', 'now', '-30 days', 'localtime')")
-        conn.execute("DELETE FROM process_log WHERE timestamp < strftime('%Y-%m-%dT%H:%M:%S', 'now', '-30 days', 'localtime')")
-        conn.commit()
-        log.info("Pruned entries older than 30 days")
-    except Exception:
-        log.exception("Error pruning old data")
+    # Prune old data on startup, then once a day in the loop below —
+    # a daemon that runs for months would otherwise never prune again.
+    prune_old_data(conn)
+    last_prune = time.time()
 
     # One-time cleanup: old process_log rows stored lifetime cumulative CPU time
     # rather than per-interval deltas. Wipe them once so the Processes tab isn't
@@ -289,6 +320,10 @@ def main():
                 notif_state.check(bat)
         except Exception:
             log.exception("Error during collection")
+
+        if time.time() - last_prune >= PRUNE_INTERVAL_SECONDS:
+            prune_old_data(conn)
+            last_prune = time.time()
 
         for _ in range(interval):
             if not running:

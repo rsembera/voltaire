@@ -10,7 +10,7 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 
 ## Status
 
-**v1.0.0** — Feature-complete, in daily use on Apollo (ThinkPad X13 Gen 6) since April 2026.
+**v1.0.1** — Feature-complete, in daily use on Apollo (ThinkPad X13 Gen 6) since April 2026. See [debian/changelog](debian/changelog) for the 1.0.1 bug-fix list.
 
 ### What's Done
 - Dashboard with live battery stats, drain rate (current + session average), auto-refreshing every 5s
@@ -66,9 +66,9 @@ Voltaire is a battery hub with four views:
 - Full capacity trend chart — daily average plotted over all recorded history; shows a "collecting data" message until 7 days of readings have accumulated
 
 ### Processes
-- Top battery consumers ranked by cumulative CPU time
+- Top battery consumers ranked by CPU time used within the selected window
 - Configurable time window (last hour, last 24 hours)
-- Per-process CPU percentage — a practical proxy for battery impact
+- Per-process CPU time — a practical proxy for battery impact
 - Relative level bars for visual comparison
 
 ## Configuration
@@ -91,7 +91,7 @@ If editing manually, restart the daemon to apply: `systemctl --user restart volt
 
 ### Data Collection Daemon
 - Lightweight Python systemd user service
-- Logs battery stats and top 20 processes to SQLite every 60 seconds
+- Logs battery stats and the top 20 processes (by per-interval CPU delta) to SQLite every 60 seconds
 - Reads from `/sys/class/power_supply/BAT0/` and `/proc/`
 - Database at `~/.local/share/voltaire/voltaire.db` (XDG-compliant)
 - WAL mode for concurrent read/write
@@ -122,7 +122,7 @@ If editing manually, restart the daemon to apply: `systemctl --user restart volt
 ### From .deb package (recommended)
 
 ```bash
-sudo dpkg -i voltaire_1.0.0_all.deb
+sudo dpkg -i voltaire_1.0.1_all.deb
 sudo apt-get install -f   # install any missing dependencies
 systemctl --user enable --now voltaire-daemon.service
 ```
@@ -154,6 +154,8 @@ python3 -m voltaire.app
 /sys/class/power_supply/BAT0/charge_control_start_threshold  # Charge start threshold
 /sys/class/power_supply/BAT0/charge_control_end_threshold    # Charge end threshold
 ```
+
+On batteries that report charge (µAh) rather than energy (µWh), Voltaire falls back to `charge_now` / `charge_full` / `charge_full_design` and `current_now`, converting to energy using `voltage_min_design` (or the instantaneous voltage if unavailable).
 
 ## Known Limitations
 

@@ -1,10 +1,9 @@
 [Unit]
 Description=Voltaire battery monitoring daemon
-After=default.target
+After=graphical-session.target
 
 [Service]
 Type=simple
-Environment=PYTHONPATH=%VOLTAIRE_DIR%
 ExecStart=/usr/bin/python3 -m voltaire.daemon
 Restart=on-failure
 RestartSec=10

@@ -23,7 +23,7 @@ mkdir -p "$HOME/.config/systemd/user"
 cat > "$HOME/.config/systemd/user/voltaire-daemon.service" << EOF
 [Unit]
 Description=Voltaire battery monitoring daemon
-After=default.target
+After=graphical-session.target
 
 [Service]
 Type=simple
