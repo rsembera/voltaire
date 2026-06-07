@@ -213,9 +213,12 @@ def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
     # Format depends on window: ≤48h → H:MM, 7d → "Mon\n4/7" style
     cr.set_font_size(10)
     cr.set_source_rgba(txt_r, txt_g, txt_b, 0.7)
-    n_ticks = 7 if hours_window >= 168 else 6
-    for i in range(n_ticks + 1):
-        frac = i / n_ticks
+    n_ticks = 6
+    for i in range(n_ticks):
+        frac = i / (n_ticks - 1) if n_ticks > 1 else 0
+        # Keep the last label away from the right edge
+        if frac > 0.92:
+            frac = 0.92
         ts_val = t_min + frac * t_span
         x = PAD_L + frac * plot_w
         dt = datetime.fromtimestamp(ts_val)
@@ -224,7 +227,6 @@ def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
         else:
             lbl = f"{dt.hour}:{dt.minute:02d}"
         xb, yb, tw, th = cr.text_extents(lbl)[:4]
-        # Clamp so the label never overflows left or right edges
         text_x = max(PAD_L, min(x - tw / 2, width - PAD_R - tw))
         cr.move_to(text_x, height - PAD_B + 14)
         cr.show_text(lbl)
