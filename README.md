@@ -19,7 +19,8 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 - Health view with capacity, cycles, voltage, and full capacity trend chart
 - Processes view with top CPU consumers and level bars (1h/24h toggle)
 - Data collection daemon (systemd user service, 60s intervals, AC adapter detection)
-- Desktop notifications — low battery (20%), critical (10%), and charged alerts
+- Desktop notifications — low battery (20%), critical (10%), charged alerts, and "plugged in but not charging" warning
+- Session drain rate resets automatically on plug/unplug and wake from sleep
 - User config file at `~/.config/voltaire/voltaire.conf` — enable/disable notifications, adjust thresholds, set sampling interval
 - Preferences window — gear icon in header bar opens an in-app settings UI; applies and restarts daemon automatically
 - CSV export — export full battery history from the Preferences window
@@ -48,6 +49,7 @@ Voltaire is a battery hub with four views:
 - Power draw in watts
 - Estimated time remaining (discharge) or time to full (charging)
 - Charge threshold display
+- Session Average drain rate with session duration shown in subtitle
 - Auto-refreshes every 5 seconds
 
 ### History
