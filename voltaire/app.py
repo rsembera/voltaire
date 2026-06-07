@@ -219,12 +219,14 @@ def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
         ts_val = t_min + frac * t_span
         x = PAD_L + frac * plot_w
         dt = datetime.fromtimestamp(ts_val)
-        if hours_window >= 168:    # 7d — weekday + date
+        if hours_window >= 168:
             lbl = f"{dt.strftime('%a')} {dt.day}/{dt.month}"
-        else:                      # 24h / 48h — time only
+        else:
             lbl = f"{dt.hour}:{dt.minute:02d}"
         xb, yb, tw, th = cr.text_extents(lbl)[:4]
-        cr.move_to(x - tw / 2, height - PAD_B + 14)
+        # Clamp so the label never overflows left or right edges
+        text_x = max(PAD_L, min(x - tw / 2, width - PAD_R - tw))
+        cr.move_to(text_x, height - PAD_B + 14)
         cr.show_text(lbl)
 
     # --- y-axis unit label (rotated) ---
@@ -684,15 +686,17 @@ class VoltaireWindow(Adw.ApplicationWindow):
         chart_box.append(self.power_area)
 
     def _on_hist_window_toggled(self, btn, val):
+        # Ignore deactivation signals — we handle exclusivity ourselves.
         if not btn.get_active():
-            # Clicking the already-active button would otherwise leave all
-            # three buttons deselected — snap it back on.
-            if self.history_window == val:
-                btn.set_active(True)
             return
+        # Deactivate the other buttons without triggering this handler again.
         for k, b in self._hist_btns.items():
-            if k != val:
+            if k != val and b.get_active():
+                b.handler_block_by_func(self._on_hist_window_toggled)
                 b.set_active(False)
+                b.handler_unblock_by_func(self._on_hist_window_toggled)
+        if self.history_window == val:
+            return  # already showing this window, nothing to do
         self.history_window = val
         self._load_history_data()
 
