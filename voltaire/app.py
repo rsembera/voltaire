@@ -213,12 +213,14 @@ def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
     # Format depends on window: ≤48h → H:MM, 7d → "Mon\n4/7" style
     cr.set_font_size(10)
     cr.set_source_rgba(txt_r, txt_g, txt_b, 0.7)
-    n_ticks = 6
-    for i in range(n_ticks):
-        frac = i / (n_ticks - 1) if n_ticks > 1 else 0
-        # Keep the last label away from the right edge
-        if frac > 0.92:
-            frac = 0.92
+    # 7d → one tick per day (8 labels); 24h/48h → 7 labels at even steps.
+    # The last tick sits at the true right edge (= now); the text_x clamp
+    # below keeps its text inside the drawing area. The earlier "cap at 92%"
+    # workaround is gone — the overlap it fought was the y-unit label being
+    # drawn at a stale current point, fixed properly above with cr.move_to.
+    n_ticks = 7 if hours_window >= 168 else 6
+    for i in range(n_ticks + 1):
+        frac = i / n_ticks
         ts_val = t_min + frac * t_span
         x = PAD_L + frac * plot_w
         dt = datetime.fromtimestamp(ts_val)
@@ -238,6 +240,10 @@ def _draw_chart(cr, width, height, data, y_min, y_max, y_label,
     xb, yb, tw, th = cr.text_extents(y_label)[:4]
     cr.translate(10, PAD_T + plot_h / 2 + tw / 2)
     cr.rotate(-math.pi / 2)
+    # move_to is required: without it, show_text draws at the stale current
+    # point left over from the last x-axis label (device-fixed across the
+    # translate/rotate), superimposing a rotated unit glyph onto that label.
+    cr.move_to(0, 0)
     cr.show_text(y_label)
     cr.restore()
 
@@ -688,8 +694,14 @@ class VoltaireWindow(Adw.ApplicationWindow):
         chart_box.append(self.power_area)
 
     def _on_hist_window_toggled(self, btn, val):
-        # Ignore deactivation signals — we handle exclusivity ourselves.
         if not btn.get_active():
+            # Clicking the already-active button would leave all three
+            # deselected — snap it back on, with the handler blocked so
+            # there's no re-entry or highlight flicker.
+            if self.history_window == val:
+                btn.handler_block_by_func(self._on_hist_window_toggled)
+                btn.set_active(True)
+                btn.handler_unblock_by_func(self._on_hist_window_toggled)
             return
         # Deactivate the other buttons without triggering this handler again.
         for k, b in self._hist_btns.items():
@@ -1136,9 +1148,11 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
     def _on_proc_window_toggled(self, button, value):
         if not button.get_active():
-            # Same snap-back as the history toggles
+            # Same snap-back as the history toggles, handler blocked likewise
             if self.proc_time_window == value:
+                button.handler_block_by_func(self._on_proc_window_toggled)
                 button.set_active(True)
+                button.handler_unblock_by_func(self._on_proc_window_toggled)
             return
         self.proc_time_window = value
         if value == "1h":
