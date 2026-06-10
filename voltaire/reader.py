@@ -11,9 +11,14 @@ single logical battery: energies and power are summed, status is combined,
 and capacity is energy-weighted across packs.
 """
 
+import os
 from pathlib import Path
 
 POWER_SUPPLY_PATH = Path("/sys/class/power_supply")
+
+# Clock ticks per second — constant for the life of the system; read once
+# at import rather than one sysconf call per process per collection cycle.
+_CLK_TCK = os.sysconf("SC_CLK_TCK")
 
 _BATTERY_KEYS = [
     "capacity_pct", "status", "energy_now_uwh", "energy_full_uwh",
@@ -195,8 +200,6 @@ def read_processes():
     the daemon's job — it must happen on per-interval deltas, not lifetime
     totals, or briefly-busy processes never get logged at all.
     """
-    import os
-
     processes = []
     for entry in os.listdir("/proc"):
         if not entry.isdigit():
@@ -209,18 +212,21 @@ def read_processes():
             stat = Path(f"/proc/{pid}/stat").read_text()
             # Fields 14 and 15 are utime and stime (in clock ticks)
             fields = stat.rsplit(")", 1)[1].split()
-            utime = int(fields[11])  # index 11 after the comm field
-            stime = int(fields[12])
+            utime = int(fields[11])      # field 14 (utime), index 11 after comm
+            stime = int(fields[12])      # field 15 (stime)
+            starttime = int(fields[19])  # field 22 (starttime, ticks since boot)
             total_ticks = utime + stime
             if total_ticks == 0:
                 continue
-            # Convert ticks to milliseconds (clock ticks are usually 100/sec)
-            clk_tck = os.sysconf("SC_CLK_TCK")
-            cpu_time_ms = (total_ticks * 1000) // clk_tck
+            cpu_time_ms = (total_ticks * 1000) // _CLK_TCK
             processes.append({
                 "pid": pid,
                 "name": comm,
                 "cpu_time_ms": cpu_time_ms,
+                # starttime uniquely identifies a process *incarnation* — two
+                # processes can share a recycled PID, but never a PID and a
+                # start tick. The daemon keys its delta tracker on both.
+                "starttime": starttime,
             })
         except (OSError, ValueError, IndexError):
             # Process disappeared or unreadable — skip

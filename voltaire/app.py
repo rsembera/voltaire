@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 
 # Chart colours (GNOME palette)
 COL_BATT   = (0.208, 0.518, 0.894)   # #3584e4 blue  – discharging
-COL_CHRG   = (0.180, 0.757, 0.494)   # #2ec27e green – charging
+COL_CHRG   = (0.180, 0.757, 0.494)   # #2ec27e green – on AC (charging or held at threshold)
 COL_UNKN   = (0.500, 0.500, 0.500)   # #808080 grey  – AC state uncertain
 COL_POWER  = (0.902, 0.380, 0.000)   # #e66100 orange
 ALPHA_FILL = 0.18
@@ -40,8 +40,14 @@ def _utc_str(dt):
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def _parse_rows(rows, charge_end=100):
-    """Convert DB rows to list of dicts, inserting gap sentinels."""
+def _parse_rows(rows, charge_end=100, gap_threshold=150.0):
+    """Convert DB rows to list of dicts, inserting gap sentinels.
+
+    gap_threshold: seconds between samples beyond which the stretch is
+    treated as a gap (suspend, daemon stopped). Must scale with the daemon's
+    sampling interval — at the 300s maximum interval a fixed 150s cutoff
+    would flag every normal sample pair as a gap.
+    """
     data = []
     prev_ts = None
     prev_ac = None  # ac_online value of the row just before the current iteration
@@ -54,7 +60,7 @@ def _parse_rows(rows, charge_end=100):
                 t1 = _ts_local(prev_ts)
                 t2 = _ts_local(ts)
                 gap = (t2 - t1).total_seconds()
-                if gap > 150:
+                if gap > gap_threshold:
                     prev_cap      = data[-1]["capacity_pct"] if data else 0
                     resume_cap    = row["capacity_pct"]
                     prev_charging = data[-1]["charging"] if data else False
@@ -259,6 +265,15 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self.conn = get_connection()
         init_db(self.conn)
 
+        # Suspend-gap threshold derived from the daemon sampling interval —
+        # refreshed whenever preferences are saved.
+        self._refresh_gap_threshold()
+
+        # EMA of power_now for the dashboard time estimate (see
+        # _update_dashboard). Reset whenever charge status changes.
+        self._power_ema = None
+        self._ema_status = None
+
         self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.set_content(self.box)
 
@@ -316,6 +331,21 @@ class VoltaireWindow(Adw.ApplicationWindow):
     # ------------------------------------------------------------------
     # Preferences window
     # ------------------------------------------------------------------
+    def _refresh_gap_threshold(self):
+        """Derive the suspend-gap threshold from the daemon sampling interval.
+
+        2.5× the interval tolerates one missed sample plus scheduling jitter
+        without flagging a gap, with a 150s floor for short intervals.
+        Recomputed whenever preferences are saved, since the interval is
+        user-configurable up to 300s.
+        """
+        cfg = load_config()
+        try:
+            interval = cfg.getint("daemon", "interval_seconds")
+        except ValueError:
+            interval = 60
+        self._gap_threshold = max(150.0, interval * 2.5)
+
     def _open_preferences(self, _btn=None):
         """Open the Adw.PreferencesWindow."""
         win = Adw.PreferencesWindow()
@@ -410,10 +440,17 @@ class VoltaireWindow(Adw.ApplicationWindow):
         cfg["daemon"] = {
             "interval_seconds": str(int(interval_row.get_value())),
         }
+        low_v  = int(low_row.get_value())
+        crit_v = int(crit_row.get_value())
+        # Critical above low would invert the warning order (and the low
+        # warning could never fire) — clamp critical down to low. The
+        # daemon clamps too, in case the file is hand-edited.
+        crit_v = min(crit_v, low_v)
+
         cfg["notifications"] = {
             "enabled":              str(notif_row.get_active()).lower(),
-            "low_battery_pct":      str(int(low_row.get_value())),
-            "critical_battery_pct": str(int(crit_row.get_value())),
+            "low_battery_pct":      str(low_v),
+            "critical_battery_pct": str(crit_v),
         }
 
         config_path = get_config_path()
@@ -421,6 +458,10 @@ class VoltaireWindow(Adw.ApplicationWindow):
         with open(config_path, "w") as f:
             cfg.write(f)
         log.info("Saved preferences to %s", config_path)
+
+        # The history gap threshold depends on the sampling interval —
+        # recompute now so the charts reflect the new setting immediately.
+        self._refresh_gap_threshold()
 
         # Signal the daemon to reload config
         self._restart_daemon()
@@ -648,7 +689,10 @@ class VoltaireWindow(Adw.ApplicationWindow):
         legend_grid.set_row_spacing(2)
         legend_entries = [
             ("#3584e4", "On Battery"),
-            ("#2ec27e", "Charging"),
+            # "On AC" not "Charging" — the segment is green whenever the
+            # adapter is connected, including when the firmware holds the
+            # level flat between the charge thresholds.
+            ("#2ec27e", "On AC"),
             ("#808080", "AC state uncertain"),
         ]
         for row_i, (color_css, text) in enumerate(legend_entries):
@@ -738,7 +782,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
             (_utc_str(cutoff),),
         ).fetchall()
 
-        self._history_data = _parse_rows(rows, charge_end)
+        self._history_data = _parse_rows(rows, charge_end, self._gap_threshold)
 
         # Anchor: find the last data point *before* the cutoff and synthesise a
         # point right at the cutoff boundary, so the line always starts at the
@@ -1172,8 +1216,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         # default datetime() uses a space, which breaks string comparison for
         # same-day rows ('T' sorts after space, so older rows slip through).
         rows = self.conn.execute(
-            """SELECT name, SUM(cpu_time_ms) as total_cpu,
-                      COUNT(DISTINCT timestamp) as samples
+            """SELECT name, SUM(cpu_time_ms) as total_cpu
                FROM process_log
                WHERE timestamp > strftime('%Y-%m-%dT%H:%M:%S', 'now', ?)
                GROUP BY name ORDER BY total_cpu DESC LIMIT 15""",
@@ -1225,14 +1268,38 @@ class VoltaireWindow(Adw.ApplicationWindow):
         else:
             self.power_suffix_label.set_label("—")
 
-        if bat["power_now_uw"] and bat["power_now_uw"] > 0 and bat["energy_now_uwh"]:
+        # Smooth power for the time estimate with an EMA — instantaneous
+        # power_now swings with momentary load, making the raw estimate
+        # bounce by hours between 5s refreshes. α=0.2 per tick ≈ a ~20s time
+        # constant: responsive to genuine load changes, calm otherwise. The
+        # EMA resets on status change so charging and discharging power
+        # levels never blend into one meaningless average. The Power Draw
+        # row above still shows the instantaneous value.
+        if bat["power_now_uw"] and bat["power_now_uw"] > 0:
+            if self._power_ema is None or status != self._ema_status:
+                self._power_ema = float(bat["power_now_uw"])
+                self._ema_status = status
+            else:
+                self._power_ema += 0.2 * (bat["power_now_uw"] - self._power_ema)
+        else:
+            self._power_ema = None
+            self._ema_status = None
+
+        if self._power_ema and bat["energy_now_uwh"]:
             if status == "Discharging":
-                hours = bat["energy_now_uwh"] / bat["power_now_uw"]
+                hours = bat["energy_now_uwh"] / self._power_ema
                 self.time_suffix_label.set_label(f"{int(hours)}h {int((hours%1)*60)}m")
                 self.time_row.set_title("Time Remaining")
             elif status == "Charging" and bat["energy_full_uwh"]:
-                remaining = bat["energy_full_uwh"] - bat["energy_now_uwh"]
-                hours = remaining / bat["power_now_uw"]
+                # Charge target respects the firmware end threshold — with a
+                # 75–80% threshold setup the battery stops at 80%, so
+                # estimating to 100% would badly overstate the time. The
+                # CV-phase taper near the target is still ignored, so the
+                # estimate runs slightly optimistic in the final stretch.
+                charge_end = bat.get("charge_end_threshold") or 100
+                target = bat["energy_full_uwh"] * charge_end / 100
+                remaining = max(target - bat["energy_now_uwh"], 0)
+                hours = remaining / self._power_ema
                 self.time_suffix_label.set_label(f"{int(hours)}h {int((hours%1)*60)}m")
                 self.time_row.set_title("Time to Full")
             else:
@@ -1295,15 +1362,16 @@ class VoltaireWindow(Adw.ApplicationWindow):
                 (last_charged["timestamp"],)).fetchall()
 
             # The "session" is the current continuous awake-on-battery stretch.
-            # Session boundary = most recent gap > 150s (suspend) or the last charge event.
-            # Walk backward from the newest row; if we find a suspend gap, the session
-            # started at the row AFTER the gap.
+            # Session boundary = most recent gap > the interval-derived
+            # threshold (suspend) or the last charge event. Walk backward from
+            # the newest row; if we find a suspend gap, the session started at
+            # the row AFTER the gap.
             if len(session_rows) >= 2:
                 session_start_idx = 0
                 for i in range(len(session_rows) - 1, 0, -1):
                     t1 = _ts_local(session_rows[i - 1]["timestamp"])
                     t2 = _ts_local(session_rows[i]["timestamp"])
-                    if (t2 - t1).total_seconds() > 150:
+                    if (t2 - t1).total_seconds() > self._gap_threshold:
                         session_start_idx = i
                         break
                 session = session_rows[session_start_idx:]

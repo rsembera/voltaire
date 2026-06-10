@@ -10,7 +10,7 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 
 ## Status
 
-**v1.0.1** — Feature-complete, in daily use on Apollo (ThinkPad X13 Gen 6) since April 2026. See [debian/changelog](debian/changelog) for the 1.0.1 bug-fix list.
+**v1.0.2** — Feature-complete, in daily use on Apollo (ThinkPad X13 Gen 6) since April 2026. See [debian/changelog](debian/changelog) for the bug-fix history.
 
 ### What's Done
 - Dashboard with live battery stats, drain rate (current + session average), auto-refreshing every 5s
@@ -47,7 +47,7 @@ Voltaire is a battery hub with four views:
 ### Dashboard
 - Current battery percentage and charging status
 - Power draw in watts
-- Estimated time remaining (discharge) or time to full (charging)
+- Estimated time remaining (discharge) or time to full (charging) — smoothed with a moving average so the figure doesn't bounce with momentary load; time to full targets the configured charge end threshold, not 100%
 - Charge threshold display
 - Session Average drain rate with session duration shown in subtitle
 - Auto-refreshes every 5 seconds
@@ -55,8 +55,8 @@ Voltaire is a battery hub with four views:
 ### History
 - Battery level over time (24-hour, 48-hour, weekly views)
 - Power draw trends
-- Charging/discharging segments colour-coded (blue = on battery, green = charging, grey = AC state uncertain across a data gap)
-- Suspend gap handling with charging inference across gaps
+- Charging/discharging segments colour-coded (blue = on battery, green = on AC — charging or held at the threshold, grey = AC state uncertain across a data gap)
+- Suspend gap handling with charging inference across gaps; the gap threshold scales with the configured sampling interval
 - Gap periods shown as dashed lines with faint fill — inferred, not measured
 - Anchor point at window boundary extrapolated from last known reading
 - Native Cairo rendering — zero idle CPU, no background compositor
@@ -96,9 +96,10 @@ If editing manually, restart the daemon to apply: `systemctl --user restart volt
 - Logs battery stats and the top 20 processes (by per-interval CPU delta) to SQLite every 60 seconds
 - Reads from `/sys/class/power_supply/` and `/proc/`
 - Multi-battery systems aggregated into one logical battery (summed energies, energy-weighted capacity); detection re-scans `/sys` on every read, so hotplugged batteries and adapters are picked up live
-- Database at `~/.local/share/voltaire/voltaire.db` (XDG-compliant)
+- Database at `~/.local/share/voltaire/voltaire.db` (XDG-compliant); destructive schema upgrades snapshot the database to `voltaire.db.bak` first
 - Timestamps stored in UTC (DST-proof); displayed in local time
 - WAL mode for concurrent read/write
+- Process CPU deltas tracked per process incarnation (PID + start time), immune to PID recycling
 
 ### UI: GTK4 + Libadwaita (Native)
 - Native GNOME shell throughout: headerbar with ViewSwitcher, Adw.PreferencesGroup rows
@@ -126,7 +127,7 @@ If editing manually, restart the daemon to apply: `systemctl --user restart volt
 ### From .deb package (recommended)
 
 ```bash
-sudo dpkg -i voltaire_1.0.1_all.deb
+sudo dpkg -i voltaire_1.0.2_all.deb
 sudo apt-get install -f   # install any missing dependencies
 systemctl --user enable --now voltaire-daemon.service
 ```

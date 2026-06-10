@@ -1,8 +1,11 @@
 """Database schema and connection management for Voltaire."""
 
+import logging
 import sqlite3
 import os
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 # Schema history:
 #   v1 (implicit, user_version=0): timestamps in localtime, unused cpu_pct column
@@ -29,13 +32,53 @@ def get_connection(db_path=None):
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
+    # Two processes share this DB (daemon writes, app reads). WAL keeps
+    # readers and writers out of each other's way, but a brief lock is
+    # still possible around checkpoints — wait up to 3s instead of
+    # immediately raising SQLITE_BUSY.
+    conn.execute("PRAGMA busy_timeout=3000")
     return conn
 
 
+def _backup_before_upgrade(conn, old_version):
+    """Snapshot the live database to <db>.bak before a destructive upgrade.
+
+    Uses the SQLite backup API rather than copying the file, so
+    un-checkpointed WAL pages are included. Failure is logged but
+    non-fatal — a missing backup must not stop the app from starting.
+    """
+    try:
+        db_path = conn.execute("PRAGMA database_list").fetchone()[2]
+        if not db_path:
+            return  # in-memory DB (tests) — nothing to back up
+        bak_path = db_path + ".bak"
+        dest = sqlite3.connect(bak_path)
+        try:
+            conn.backup(dest)
+        finally:
+            dest.close()
+        log.info("Backed up schema-v%d database to %s", old_version, bak_path)
+    except Exception:
+        log.exception("Pre-upgrade backup failed — continuing with upgrade")
+
+
 def init_db(conn):
-    """Create all tables if they don't exist, wiping pre-UTC data if found."""
+    """Create all tables if they don't exist, wiping pre-UTC data if found.
+
+    Destructive upgrades first snapshot the database to <db>.bak, so a
+    schema bump can never silently destroy a user's history. (Post-1.0,
+    schema changes should be additive migrations wherever possible; the
+    backup is the safety net either way.)
+    """
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version < SCHEMA_VERSION:
+        has_tables = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='battery_log'"
+        ).fetchone() is not None
+        if has_tables:
+            # Existing install being upgraded — not a fresh DB (which also
+            # reports user_version=0 but has no tables to lose).
+            _backup_before_upgrade(conn, version)
         conn.executescript("""
             DROP TABLE IF EXISTS battery_log;
             DROP TABLE IF EXISTS process_log;

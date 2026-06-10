@@ -20,9 +20,12 @@ TOP_N_PROCESSES = 20
 # How often to prune old rows (daemon may run for months without restart)
 PRUNE_INTERVAL_SECONDS = 24 * 3600
 
-# Per-PID CPU time tracker — holds the last raw cumulative cpu_time_ms
-# from /proc/<pid>/stat, keyed by PID. Used to compute per-interval deltas
-# so the Processes tab reflects recent CPU usage rather than lifetime totals.
+# Per-process CPU time tracker — holds the last raw cumulative cpu_time_ms
+# from /proc/<pid>/stat, keyed by (pid, starttime). Keying on starttime as
+# well as PID means a recycled PID (old process exits, a new one gets the
+# same number) can never have a delta computed across two different
+# processes. Used to compute per-interval deltas so the Processes tab
+# reflects recent CPU usage rather than lifetime totals.
 _last_cpu_time = {}
 
 logging.basicConfig(
@@ -134,6 +137,11 @@ class NotificationState:
         # or any other case where the laptop thinks it's plugged in but no
         # current is actually flowing. Waits 10 minutes before firing to avoid
         # false positives during brief AC state transitions.
+        # NB: status == "Discharging" with AC present deliberately counts as
+        # stuck — a failed PD negotiation presents exactly this way. The
+        # trade-off is that 10+ minutes of sustained load exceeding an
+        # underpowered charger's output also fires; that's accepted, since
+        # it's a situation worth being told about anyway.
         charge_start = bat.get("charge_start_threshold")
         ac_plugged = (ac == 1)
         # "Not charging" = AC present, but status isn't Charging and isn't Full.
@@ -145,9 +153,12 @@ class NotificationState:
         below_start = pct < threshold
 
         if ac_plugged and not_charging and below_start:
+            # time.monotonic() excludes suspended time on Linux, so this
+            # measures 10 minutes of *observed* stuck state — a suspend in
+            # the middle of the window can't fire the alert on resume.
             if self._stuck_since is None:
-                self._stuck_since = time.time()
-            elif (time.time() - self._stuck_since >= 600  # 10 minutes
+                self._stuck_since = time.monotonic()
+            elif (time.monotonic() - self._stuck_since >= 600  # 10 minutes
                   and not self._stuck_notified):
                 notify(
                     "Charger Not Charging",
@@ -200,24 +211,25 @@ def collect_once(conn):
     current_seen = set()
     deltas = []
     for proc in processes:
-        pid = proc["pid"]
-        current_seen.add(pid)
+        key = (proc["pid"], proc["starttime"])
+        current_seen.add(key)
         raw = proc["cpu_time_ms"]
-        prev = _last_cpu_time.get(pid)
-        _last_cpu_time[pid] = raw
+        prev = _last_cpu_time.get(key)
+        _last_cpu_time[key] = raw
         if prev is None:
-            # First time seeing this PID since daemon start — no baseline yet,
+            # First time seeing this process incarnation — no baseline yet,
             # can't compute a meaningful delta. Baseline is now set for the
-            # next interval.
+            # next interval. (A recycled PID lands here too: its starttime
+            # differs, so it gets a fresh key rather than the old baseline.)
             continue
         if raw < prev:
-            # PID was recycled (original process exited, new process got the
-            # same PID). Current value is the new baseline.
+            # Shouldn't be possible with (pid, starttime) keying — cumulative
+            # CPU time is monotonic for a single process — but guard anyway.
             continue
         delta = raw - prev
         if delta <= 0:
             continue  # process didn't use any CPU this interval
-        deltas.append((pid, proc["name"], delta))
+        deltas.append((proc["pid"], proc["name"], delta))
 
     deltas.sort(key=lambda d: d[2], reverse=True)
     for pid, name, delta in deltas[:TOP_N_PROCESSES]:
@@ -227,10 +239,10 @@ def collect_once(conn):
             (pid, name, delta),
         )
 
-    # Prune dead PIDs from the tracker so it doesn't grow unbounded
-    dead = [pid for pid in _last_cpu_time if pid not in current_seen]
-    for pid in dead:
-        del _last_cpu_time[pid]
+    # Prune dead process keys from the tracker so it doesn't grow unbounded
+    dead = [key for key in _last_cpu_time if key not in current_seen]
+    for key in dead:
+        del _last_cpu_time[key]
 
     conn.commit()
     return bat
@@ -282,6 +294,10 @@ def main():
     low_pct      = _cfg_value(cfg, "getint", "notifications", "low_battery_pct", 20)
     critical_pct = _cfg_value(cfg, "getint", "notifications", "critical_battery_pct", 10)
     interval = max(5, interval)  # guard against zero/negative intervals
+    # Critical above low would invert the warning order (low would never
+    # fire — the critical branch takes precedence at lower percentages).
+    # The preferences UI also clamps this, but the file can be hand-edited.
+    critical_pct = min(critical_pct, low_pct)
 
     log.info("Notifications %s (low=%d%%, critical=%d%%)",
              "enabled" if notif_on else "disabled", low_pct, critical_pct)
@@ -291,8 +307,10 @@ def main():
 
     # Prune old data on startup, then once a day in the loop below —
     # a daemon that runs for months would otherwise never prune again.
+    # Monotonic clock: a wall-clock jump (NTP correction, manual change)
+    # must not trigger — or indefinitely defer — a prune cycle.
     prune_old_data(conn)
-    last_prune = time.time()
+    last_prune = time.monotonic()
 
     log.info("Voltaire daemon started (interval: %ds)", interval)
 
@@ -307,9 +325,9 @@ def main():
         except Exception:
             log.exception("Error during collection")
 
-        if time.time() - last_prune >= PRUNE_INTERVAL_SECONDS:
+        if time.monotonic() - last_prune >= PRUNE_INTERVAL_SECONDS:
             prune_old_data(conn)
-            last_prune = time.time()
+            last_prune = time.monotonic()
 
         for _ in range(interval):
             if not running:

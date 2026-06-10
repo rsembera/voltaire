@@ -1,3 +1,33 @@
+voltaire (1.0.2) stable; urgency=medium
+
+  * History gap detection threshold now scales with the configured sampling
+    interval (2.5x interval, 150s floor) — intervals above 60s no longer
+    flag every normal sample pair as a suspend gap. The session drain
+    boundary uses the same threshold.
+  * Destructive schema upgrades back up the database to voltaire.db.bak
+    first (SQLite backup API, WAL-safe) — a future schema bump can no
+    longer silently destroy recorded history.
+  * Process CPU delta tracker keyed on (pid, starttime) — a recycled PID
+    can no longer have a delta computed across two different processes.
+  * Dashboard time estimates smoothed with an exponential moving average
+    of power draw, so the figure no longer swings by hours with momentary
+    load; time-to-full targets the firmware charge end threshold instead
+    of 100% (a 75-80% threshold setup previously overstated the estimate
+    roughly fivefold).
+  * Stuck-charger and daily-prune timers use the monotonic clock — a
+    suspend mid-window can no longer fire the charger alert on resume,
+    and wall-clock jumps cannot disturb pruning.
+  * Critical notification threshold clamped to at most the low threshold,
+    in both the preferences UI and the daemon (hand-edited configs).
+  * busy_timeout=3000 on all database connections — insurance against
+    SQLITE_BUSY between the daemon (writer) and app (reader).
+  * History legend renamed "Charging" to "On AC" — green also covers the
+    firmware holding the level flat between charge thresholds.
+  * Read SC_CLK_TCK once at import instead of per process per cycle; drop
+    an unused column from the processes query.
+
+ -- Richard Sembera <richard@lightinextension.ca>  Wed, 10 Jun 2026 17:00:00 -0400
+
 voltaire (1.0.1) stable; urgency=medium
 
   * Fix history chart window query using a space-separated timestamp cutoff
