@@ -1,3 +1,19 @@
+voltaire (1.1.0) stable; urgency=medium
+
+  * Capacity-health trend now spans the battery's whole life rather than the
+    30-day raw-data retention window. A new capacity_daily rollup table holds
+    one summary row per local day (mean full charge, mean design capacity,
+    peak cycle count, sample count); the daemon upserts into it every cycle
+    and it is never pruned. The Health chart reads from this rollup, so its
+    resolution is unchanged but its history is no longer capped at 30 days.
+    Existing recorded days are rolled up automatically on first run.
+  * Fix capacity chart x-axis labels landing on fractional days, which
+    produced an uneven 1-then-2-day gap (e.g. 7, 8, 10, 12, 14). Labels are
+    now anchored to actual data points, so every tick sits on a real plotted
+    day and reads as a whole date.
+
+ -- Richard Sembera <richard@lightinextension.ca>  Sun, 14 Jun 2026 22:21:00 -0400
+
 voltaire (1.0.2) stable; urgency=medium
 
   * History gap detection threshold now scales with the configured sampling

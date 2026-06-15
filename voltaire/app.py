@@ -1004,16 +1004,16 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self._load_health_history()
 
     def _load_health_history(self):
-        """Query daily average full capacity for the health trend chart."""
+        """Load the per-day capacity rollup for the health trend chart."""
         MIN_DAYS = 7
-        # Timestamps are stored UTC; group by *local* day so the daily
-        # averages line up with the user's calendar days.
+        # Read from capacity_daily, the long-term rollup the daemon maintains.
+        # It is never pruned, so this trend spans the battery's whole life
+        # rather than the 30-day raw-data window. Days are already stored as
+        # local calendar days, so no DATE()/localtime grouping is needed here.
         rows = self.conn.execute(
-            """SELECT DATE(timestamp, 'localtime') as day,
-                      AVG(CAST(energy_full_uwh AS REAL)) as avg_full
-               FROM battery_log
+            """SELECT day, energy_full_uwh AS avg_full
+               FROM capacity_daily
                WHERE energy_full_uwh IS NOT NULL
-               GROUP BY day
                ORDER BY day ASC"""
         ).fetchall()
 
@@ -1112,26 +1112,33 @@ class VoltaireWindow(Adw.ApplicationWindow):
             cr.move_to(PAD_L - tw - 6, y + th / 2)
             cr.show_text(lbl)
 
-        # X labels — draw at fixed fractions of the plot width (like a normal
-        # chart library). Each label shows the date at that fractional time
-        # position, regardless of whether a data point falls there. This
-        # completely eliminates overlap since positions are evenly spaced.
+        # X labels — anchor each label to an actual data point rather than to
+        # a fixed fraction of the width. Picking evenly-spaced *data indices*
+        # means every label lands on a real dot and a whole calendar day, so
+        # the dates read cleanly (no fractional-day rounding producing the
+        # lopsided 1-then-2-day gaps) while staying evenly spread and
+        # overlap-free at any span from 7 up to the full ~30-day window.
         cr.set_source_rgba(txt_r, txt_g, txt_b, 0.7)
 
         y_baseline = height - PAD_B + 14
-        n_ticks = 4  # 5 labels total: at 0, 0.25, 0.5, 0.75, 1.0 of plot width
-        for i in range(n_ticks + 1):
-            frac = i / n_ticks
-            ts_val = t_min + frac * t_span
-            dt = datetime.fromtimestamp(ts_val)
+        n = len(data)
+        max_labels = 5
+        if n <= max_labels:
+            label_idxs = list(range(n))
+        else:
+            label_idxs = sorted({
+                round(i * (n - 1) / (max_labels - 1))
+                for i in range(max_labels)
+            })
+        for idx in label_idxs:
+            dt = data[idx]["ts"]
             lbl = f"{dt.day}/{dt.month}"
             xb, yb, tw, th = cr.text_extents(lbl)[:4]
-            x = PAD_L + frac * plot_w
-            text_x = x - tw / 2
-            # Clamp edge labels so they stay inside the plot
-            if i == 0 and text_x < PAD_L:
+            text_x = tx(data[idx]["ts"]) - tw / 2
+            # Clamp the first/last labels so they stay inside the plot
+            if idx == 0 and text_x < PAD_L:
                 text_x = PAD_L
-            elif i == n_ticks and text_x + tw > width - PAD_R:
+            elif idx == n - 1 and text_x + tw > width - PAD_R:
                 text_x = width - PAD_R - tw
             cr.move_to(text_x, y_baseline)
             cr.show_text(lbl)

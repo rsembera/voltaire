@@ -245,7 +245,45 @@ def collect_once(conn):
         del _last_cpu_time[key]
 
     conn.commit()
+    # Keep the long-term capacity rollup current (idempotent upsert).
+    rollup_capacity(conn)
     return bat
+
+
+def rollup_capacity(conn):
+    """Upsert per-day capacity summaries into capacity_daily.
+
+    capacity_daily is the long-term store the 30-day prune never touches, so
+    the capacity-health trend survives well beyond raw battery_log retention.
+    Idempotent: re-rolling a day overwrites its summary, so calling this every
+    cycle simply keeps today's row current and finalises each past day at its
+    last write before midnight. Days are grouped in *local* time to match how
+    the chart presents them. The 31-day window lets the timestamp index narrow
+    the scan; older days are already finalised here and never need re-rolling.
+    """
+    try:
+        conn.execute(
+            """INSERT INTO capacity_daily
+                   (day, energy_full_uwh, energy_full_design_uwh,
+                    cycle_count, sample_count)
+               SELECT DATE(timestamp, 'localtime') AS day,
+                      AVG(CAST(energy_full_uwh AS REAL)),
+                      AVG(CAST(energy_full_design_uwh AS REAL)),
+                      MAX(cycle_count),
+                      COUNT(*)
+               FROM battery_log
+               WHERE energy_full_uwh IS NOT NULL
+                 AND timestamp >= strftime('%Y-%m-%dT%H:%M:%S', 'now', '-31 days')
+               GROUP BY day
+               ON CONFLICT(day) DO UPDATE SET
+                   energy_full_uwh        = excluded.energy_full_uwh,
+                   energy_full_design_uwh = excluded.energy_full_design_uwh,
+                   cycle_count            = excluded.cycle_count,
+                   sample_count           = excluded.sample_count"""
+        )
+        conn.commit()
+    except Exception:
+        log.exception("Error rolling up daily capacity")
 
 
 def prune_old_data(conn):
@@ -309,6 +347,7 @@ def main():
     # a daemon that runs for months would otherwise never prune again.
     # Monotonic clock: a wall-clock jump (NTP correction, manual change)
     # must not trigger — or indefinitely defer — a prune cycle.
+    rollup_capacity(conn)
     prune_old_data(conn)
     last_prune = time.monotonic()
 

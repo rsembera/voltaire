@@ -24,7 +24,7 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 - User config file at `~/.config/voltaire/voltaire.conf` — enable/disable notifications, adjust thresholds, set sampling interval
 - Preferences window — gear icon in header bar opens an in-app settings UI; applies and restarts daemon automatically
 - CSV export — export full battery history from the Preferences window
-- Auto-prune data older than 30 days
+- Auto-prune raw battery & process logs older than 30 days (the daily capacity rollup that feeds the health trend is kept permanently)
 - Graceful "no battery" message on desktops
 - Dark/light mode support via Adwaita StyleManager
 - Custom app icon, GNOME desktop integration
@@ -65,7 +65,7 @@ Voltaire is a battery hub with four views:
 - Design capacity vs. current full capacity (health percentage)
 - Cycle count
 - Current voltage
-- Full capacity trend chart — daily average plotted over all recorded history; shows a "collecting data" message until 7 days of readings have accumulated
+- Full capacity trend chart — daily average plotted over the battery's full recorded life (drawn from a permanent daily rollup, so it is not capped by the 30-day raw-data prune); shows a "collecting data" message until 7 days of readings have accumulated
 
 ### Processes
 - Top battery consumers ranked by CPU time used within the selected window

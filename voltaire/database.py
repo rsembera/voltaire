@@ -109,6 +109,18 @@ def init_db(conn):
             cpu_time_ms INTEGER NOT NULL
         );
 
+        -- Long-term per-day capacity summary. Unlike battery_log, this is
+        -- never pruned, so the capacity-health trend survives the full life
+        -- of the battery. The daemon upserts into it each cycle; days are
+        -- grouped in local time to match how the chart presents them.
+        CREATE TABLE IF NOT EXISTS capacity_daily (
+            day TEXT PRIMARY KEY,
+            energy_full_uwh REAL,
+            energy_full_design_uwh REAL,
+            cycle_count INTEGER,
+            sample_count INTEGER NOT NULL
+        );
+
         CREATE INDEX IF NOT EXISTS idx_battery_log_timestamp
             ON battery_log(timestamp);
 
