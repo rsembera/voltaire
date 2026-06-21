@@ -84,7 +84,7 @@ def _infer_gap_charging(prev_cap, resume_cap, gap_secs,
     return None
 
 
-def _parse_rows(rows, charge_end=100, gap_threshold=150.0, charge_start=None):
+def _parse_rows(rows, gap_threshold=150.0):
     """Convert DB rows to list of dicts, inserting gap sentinels.
 
     gap_threshold: seconds between samples beyond which the stretch is
@@ -115,10 +115,15 @@ def _parse_rows(rows, charge_end=100, gap_threshold=150.0, charge_start=None):
                     ac_changed = (prev_ac is not None and cur_ac is not None
                                   and prev_ac != cur_ac)
                     ac_unknown = (prev_ac is None or cur_ac is None)
+                    # Per-gap thresholds, read from the resume row, so the
+                    # inference uses whatever charge limits were in effect then
+                    # rather than the battery's current live setting.
+                    ce = row["charge_end_threshold"] or 100
+                    cs = row["charge_start_threshold"]
                     was_charging = _infer_gap_charging(
                         prev_cap, resume_cap, gap,
                         ac_changed, ac_unknown, prev_charging,
-                        charge_start, charge_end)
+                        cs, ce)
                     data.append({"ts": t1,
                                  "capacity_pct": prev_cap, "power_w": None,
                                  "charging": was_charging, "gap": True})
@@ -808,29 +813,26 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self._history_t_min = cutoff.timestamp()
         self._history_t_max = now.timestamp()
 
-        bat = read_battery()
-        charge_end = bat.get("charge_end_threshold") or 100
-        charge_start = bat.get("charge_start_threshold")  # None if unset
-
         # NB: stored timestamps are UTC ISO-8601 with a 'T' separator — the
         # query parameter must match both the timezone and the separator, or
         # string comparison silently returns the wrong rows.
         rows = self.conn.execute(
-            """SELECT timestamp, capacity_pct, power_now_uw, status, ac_online
+            """SELECT timestamp, capacity_pct, power_now_uw, status, ac_online,
+                      charge_start_threshold, charge_end_threshold
                FROM battery_log
                WHERE timestamp > ?
                ORDER BY timestamp ASC""",
             (_utc_str(cutoff),),
         ).fetchall()
 
-        self._history_data = _parse_rows(rows, charge_end, self._gap_threshold,
-                                         charge_start)
+        self._history_data = _parse_rows(rows, self._gap_threshold)
 
         # Anchor: find the last data point *before* the cutoff and synthesise a
         # point right at the cutoff boundary, so the line always starts at the
         # left edge of the window even when the laptop was suspended at cutoff time.
         anchor_row = self.conn.execute(
-            """SELECT timestamp, capacity_pct, power_now_uw, status, ac_online
+            """SELECT timestamp, capacity_pct, power_now_uw, status, ac_online,
+                      charge_start_threshold, charge_end_threshold
                FROM battery_log
                WHERE timestamp <= ?
                ORDER BY timestamp DESC LIMIT 1""",
@@ -860,11 +862,15 @@ class VoltaireWindow(Adw.ApplicationWindow):
                               and anchor_ac != first_real_ac)
                 ac_unknown = (anchor_ac is None or first_real_ac is None)
                 gap_secs = (first["ts"] - _ts_local(anchor_row["timestamp"])).total_seconds()
+                # Per-gap thresholds: judge against the charge limits recorded
+                # at the boundary row, not the current live battery state.
+                ce = anchor_row["charge_end_threshold"] or 100
+                cs = anchor_row["charge_start_threshold"]
                 # Same capacity-first inference as the in-series gaps.
                 charged = _infer_gap_charging(
                     anchor_row["capacity_pct"], first["capacity_pct"], gap_secs,
                     ac_changed, ac_unknown, is_charging,
-                    charge_start, charge_end)
+                    cs, ce)
             else:
                 charged = is_charging
 

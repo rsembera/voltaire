@@ -1,3 +1,13 @@
+voltaire (1.1.2) stable; urgency=medium
+
+  * Gap AC-state inference now reads each gap's own recorded charge thresholds
+    from the battery_log row rather than the battery's current live setting, so
+    historical gaps are judged against the limits that were actually in effect
+    at the time. No visible change unless charge thresholds are altered over
+    time; also removes a redundant live battery read on every history reload.
+
+ -- Richard Sembera <richard@lightinextension.ca>  Sat, 20 Jun 2026 22:55:00 -0400
+
 voltaire (1.1.1) stable; urgency=medium
 
   * History chart now infers AC state across data gaps (suspend, crash, daemon
