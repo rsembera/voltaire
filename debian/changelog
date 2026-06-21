@@ -1,3 +1,19 @@
+voltaire (1.1.1) stable; urgency=medium
+
+  * History chart now infers AC state across data gaps (suspend, crash, daemon
+    downtime) primarily from battery-capacity movement rather than the
+    ac_online flag, which can read stale immediately after a crash or resume.
+    A pack can only gain charge on AC, and a charger never lets a plugged pack
+    fall below its start threshold — so a gap is coloured (green = AC, blue =
+    battery) wherever capacity movement is conclusive, and left grey only when
+    it genuinely is uncertain, e.g. a long flat mid-band gap such as a crash.
+    This replaces the earlier rule that greyed every gap over an hour, which
+    left the chart mostly grey. All limits derive from each user's recorded
+    charge thresholds, falling back to capacity-delta logic when none are set.
+    The two gap-handling sites now share one helper, removing prior drift risk.
+
+ -- Richard Sembera <richard@lightinextension.ca>  Sat, 20 Jun 2026 22:35:00 -0400
+
 voltaire (1.1.0) stable; urgency=medium
 
   * Capacity-health trend now spans the battery's whole life rather than the

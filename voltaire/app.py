@@ -40,7 +40,51 @@ def _utc_str(dt):
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def _parse_rows(rows, charge_end=100, gap_threshold=150.0):
+# Inferring AC state across a data gap (suspend, crash, daemon stopped).
+# Capacity movement is firmer evidence than the ac_online flag, which can read
+# stale right after a crash/resume: a pack can only gain charge on AC, and a
+# charger never lets a plugged pack fall below its start threshold. The
+# ac_online boundary readings are only trusted across short gaps, since over a
+# long one they can't witness what happened in between.
+_GAP_RISE_MIN = 2       # +%: capacity climbed across the gap -> was on AC
+_GAP_DROP_MIN = 3       # -%: this much drop with no thresholds set -> on battery
+_GAP_CEIL_MARGIN = 3    # within this of the charge ceiling -> held there by AC
+_LONG_GAP_SECONDS = 3600  # beyond this, ac_online boundary readings aren't trusted
+
+
+def _infer_gap_charging(prev_cap, resume_cap, gap_secs,
+                        ac_changed, ac_unknown, prev_charging,
+                        charge_start=None, charge_end=100):
+    """Infer AC state across a gap: True (AC), False (battery), or None (grey).
+
+    All limits come from the caller's recorded battery thresholds, so this
+    works equally for users with charge thresholds set and those who charge to
+    100%. Where capacity movement is conclusive it wins; only when capacity is
+    inconclusive do we fall back to the ac_online flags (short gaps) or give up
+    and report uncertainty (long gaps).
+    """
+    delta = resume_cap - prev_cap
+
+    # Capacity climbed — only possible on AC.
+    if delta >= _GAP_RISE_MIN:
+        return True
+    # Fell below the charger's maintenance floor — a plugged pack can't.
+    if charge_start is not None and resume_cap < charge_start:
+        return False
+    # Resumed pinned at (or full to) the charge ceiling — held there by AC.
+    if charge_end is not None and resume_cap >= charge_end - _GAP_CEIL_MARGIN:
+        return True
+    # No charge thresholds to lean on, but a clear net drop — on battery.
+    if charge_start is None and delta <= -_GAP_DROP_MIN:
+        return False
+    # Capacity inconclusive (flat, or a small dip within the charge band).
+    # Trust the ac_online flags only across a short gap.
+    if gap_secs <= _LONG_GAP_SECONDS and not ac_changed and not ac_unknown:
+        return prev_charging
+    return None
+
+
+def _parse_rows(rows, charge_end=100, gap_threshold=150.0, charge_start=None):
     """Convert DB rows to list of dicts, inserting gap sentinels.
 
     gap_threshold: seconds between samples beyond which the stretch is
@@ -64,25 +108,17 @@ def _parse_rows(rows, charge_end=100, gap_threshold=150.0):
                     prev_cap      = data[-1]["capacity_pct"] if data else 0
                     resume_cap    = row["capacity_pct"]
                     prev_charging = data[-1]["charging"] if data else False
-                    level_dropped = resume_cap < prev_cap - 1
-                    level_rose    = resume_cap > prev_cap + 2
-                    near_thresh   = resume_cap >= charge_end - 3 and gap > 3600
-                    # If AC state *changed* across the gap (or either side is
-                    # unknown), we genuinely cannot tell what happened during
-                    # the gap — plugged, unplugged, both at different points?
-                    # Mark as uncertain (charging=None) so the chart renders
-                    # it in grey rather than guessing green/blue.
+                    # AC state across the gap is inferred from capacity movement
+                    # first, falling back to the ac_online flags only for short
+                    # gaps (see _infer_gap_charging). was_charging may be None,
+                    # which the chart renders grey.
                     ac_changed = (prev_ac is not None and cur_ac is not None
                                   and prev_ac != cur_ac)
                     ac_unknown = (prev_ac is None or cur_ac is None)
-                    # For very long gaps (>1 hour), boundary readings are
-                    # unreliable — AC could have changed multiple times.
-                    # Default to uncertain rather than guessing.
-                    long_gap = gap > 3600
-                    if ac_changed or ac_unknown or long_gap:
-                        was_charging = None  # uncertain
-                    else:
-                        was_charging = (prev_charging or level_rose or near_thresh) and not level_dropped
+                    was_charging = _infer_gap_charging(
+                        prev_cap, resume_cap, gap,
+                        ac_changed, ac_unknown, prev_charging,
+                        charge_start, charge_end)
                     data.append({"ts": t1,
                                  "capacity_pct": prev_cap, "power_w": None,
                                  "charging": was_charging, "gap": True})
@@ -774,6 +810,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
         bat = read_battery()
         charge_end = bat.get("charge_end_threshold") or 100
+        charge_start = bat.get("charge_start_threshold")  # None if unset
 
         # NB: stored timestamps are UTC ISO-8601 with a 'T' separator — the
         # query parameter must match both the timezone and the separator, or
@@ -786,7 +823,8 @@ class VoltaireWindow(Adw.ApplicationWindow):
             (_utc_str(cutoff),),
         ).fetchall()
 
-        self._history_data = _parse_rows(rows, charge_end, self._gap_threshold)
+        self._history_data = _parse_rows(rows, charge_end, self._gap_threshold,
+                                         charge_start)
 
         # Anchor: find the last data point *before* the cutoff and synthesise a
         # point right at the cutoff boundary, so the line always starts at the
@@ -822,17 +860,11 @@ class VoltaireWindow(Adw.ApplicationWindow):
                               and anchor_ac != first_real_ac)
                 ac_unknown = (anchor_ac is None or first_real_ac is None)
                 gap_secs = (first["ts"] - _ts_local(anchor_row["timestamp"])).total_seconds()
-                long_gap = gap_secs > 3600
-
-                if ac_changed or ac_unknown or long_gap:
-                    charged = None  # uncertain — render grey
-                else:
-                    prev_cap   = anchor_row["capacity_pct"]
-                    resume_cap = first["capacity_pct"]
-                    level_rose    = resume_cap > prev_cap + 2
-                    level_dropped = resume_cap < prev_cap - 1
-                    near_thresh = resume_cap >= charge_end - 3 and gap_secs > 3600
-                    charged = (is_charging or level_rose or near_thresh) and not level_dropped
+                # Same capacity-first inference as the in-series gaps.
+                charged = _infer_gap_charging(
+                    anchor_row["capacity_pct"], first["capacity_pct"], gap_secs,
+                    ac_changed, ac_unknown, is_charging,
+                    charge_start, charge_end)
             else:
                 charged = is_charging
 
