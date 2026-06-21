@@ -75,7 +75,11 @@ def _parse_rows(rows, charge_end=100, gap_threshold=150.0):
                     ac_changed = (prev_ac is not None and cur_ac is not None
                                   and prev_ac != cur_ac)
                     ac_unknown = (prev_ac is None or cur_ac is None)
-                    if ac_changed or ac_unknown:
+                    # For very long gaps (>1 hour), boundary readings are
+                    # unreliable — AC could have changed multiple times.
+                    # Default to uncertain rather than guessing.
+                    long_gap = gap > 3600
+                    if ac_changed or ac_unknown or long_gap:
                         was_charging = None  # uncertain
                     else:
                         was_charging = (prev_charging or level_rose or near_thresh) and not level_dropped
@@ -817,15 +821,16 @@ class VoltaireWindow(Adw.ApplicationWindow):
                 ac_changed = (anchor_ac is not None and first_real_ac is not None
                               and anchor_ac != first_real_ac)
                 ac_unknown = (anchor_ac is None or first_real_ac is None)
+                gap_secs = (first["ts"] - _ts_local(anchor_row["timestamp"])).total_seconds()
+                long_gap = gap_secs > 3600
 
-                if ac_changed or ac_unknown:
+                if ac_changed or ac_unknown or long_gap:
                     charged = None  # uncertain — render grey
                 else:
                     prev_cap   = anchor_row["capacity_pct"]
                     resume_cap = first["capacity_pct"]
                     level_rose    = resume_cap > prev_cap + 2
                     level_dropped = resume_cap < prev_cap - 1
-                    gap_secs = (first["ts"] - _ts_local(anchor_row["timestamp"])).total_seconds()
                     near_thresh = resume_cap >= charge_end - 3 and gap_secs > 3600
                     charged = (is_charging or level_rose or near_thresh) and not level_dropped
             else:
