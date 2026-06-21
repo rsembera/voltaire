@@ -55,7 +55,7 @@ Voltaire is a battery hub with four views:
 ### History
 - Battery level over time (24-hour, 48-hour, weekly views)
 - Power draw trends
-- Charging/discharging segments colour-coded (blue = on battery, green = on AC — charging or held at the threshold, grey = AC state uncertain across a data gap)
+- Charging/discharging segments colour-coded (blue = on battery, green = on AC — charging or held at the threshold, grey = genuinely uncertain). Across a data gap the colour is inferred from how the battery level moved, not from the AC flag alone — capacity can only rise on AC — so a gap is left grey only when the level is inconclusive (e.g. flat across a long gap)
 - Suspend gap handling with charging inference across gaps; the gap threshold scales with the configured sampling interval
 - Gap periods shown as dashed lines with faint fill — inferred, not measured
 - Anchor point at window boundary extrapolated from last known reading
@@ -170,9 +170,9 @@ On systems with more than one battery, all packs are read and aggregated: energi
 
 On some recent Intel Core Ultra (Lunar Lake / Meteor Lake) laptops — including the ThinkPad X13 Gen 6 that Voltaire is developed on — the kernel can occasionally report `ac_online=0` and `status=Discharging` while the laptop is physically plugged in and actually charging. This typically happens during or after an `s2idle` suspend cycle, and is traceable to USB-C Power Delivery negotiation bugs in the platform firmware or kernel USB-C stack. Look for `typec port1-partner: PM: parent port1 should not be sleeping` in `dmesg` / `journalctl` — that's the signature.
 
-Voltaire can only record what the kernel reports. When the AC state changes across a suspend gap (or either end is unknown), the History chart renders that gap in **grey** rather than guessing green (charging) or blue (on battery). This makes it visually obvious when the underlying data isn't reliable enough to commit to an interpretation.
+Voltaire can only record what the kernel reports, but it doesn't take the `ac_online` flag at face value across a gap. Because a battery can only gain charge on AC — and a charger won't let a plugged pack fall below its start threshold — the History chart infers a gap's AC state from how the capacity *actually moved*, which overrides a stale or wrong `ac_online` reading at the gap boundary (exactly the failure described above). A gap is rendered in **grey** only when the capacity movement is genuinely inconclusive — for example, flat across a long gap such as a crash — making it visually obvious when the data can't support a confident interpretation. The thresholds used are the battery's own recorded charge limits, so this works whether or not charge thresholds are set.
 
-If you see unexpected grey segments overnight despite definitely being plugged in, the kernel reporting — not Voltaire — is the source of the confusion.
+If you still see a grey segment despite definitely being plugged in, it means the battery level didn't move enough across that gap to settle the question either way — for instance, sitting at a mid-band charge during a long crash — rather than Voltaire having mis-read anything. A plugged-in stretch where the battery actually charged, or held at its ceiling, will read green even if the kernel briefly reported `ac_online=0`.
 
 ## Roadmap
 
