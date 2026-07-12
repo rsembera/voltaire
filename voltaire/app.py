@@ -1054,11 +1054,21 @@ class VoltaireWindow(Adw.ApplicationWindow):
         # rather than the 30-day raw-data window. Days are already stored as
         # local calendar days, so no DATE()/localtime grouping is needed here.
         rows = self.conn.execute(
-            """SELECT day, energy_full_uwh AS avg_full
+            """SELECT day, energy_full_uwh AS avg_full,
+                      energy_full_design_uwh AS design
                FROM capacity_daily
                WHERE energy_full_uwh IS NOT NULL
                ORDER BY day ASC"""
         ).fetchall()
+
+        # Design capacity anchors the chart's y-axis. Take it from the rollup
+        # rows themselves (latest non-null) rather than live sysfs, so the
+        # chart is judged against what was actually recorded.
+        self._health_design_wh = None
+        for r in reversed(rows):
+            if r["design"]:
+                self._health_design_wh = r["design"] / 1_000_000
+                break
 
         if len(rows) < MIN_DAYS:
             days_left = MIN_DAYS - len(rows)
@@ -1096,10 +1106,31 @@ class VoltaireWindow(Adw.ApplicationWindow):
         wh_vals = [d["wh"] for d in data]
         wh_min = min(wh_vals)
         wh_max = max(wh_vals)
-        # Give the y-axis a bit of breathing room
-        margin = max((wh_max - wh_min) * 0.2, 0.5)
-        y_min = max(0, wh_min - margin)
-        y_max = wh_max + margin
+        design = getattr(self, "_health_design_wh", None)
+        if design:
+            # Anchor the y-axis to the band that actually matters: design
+            # capacity at the top, the conventional 80%-of-design end-of-life
+            # threshold near the bottom. Auto-scaling to the data's min/max
+            # stretched a fraction-of-a-percent decline into a cliff; at this
+            # scale the trend reads honestly relative to real degradation.
+            # The floor sits slightly below 80% so the dashed threshold line
+            # is visible inside the plot rather than merging with the border.
+            eol = design * 0.80
+            y_max = design
+            y_min = design * 0.78
+            # Guard rails: if the data ever escapes the band (capacity below
+            # the EOL floor, or a reading above design), widen rather than clip.
+            margin = max((wh_max - wh_min) * 0.2, 0.5)
+            if wh_min < y_min:
+                y_min = max(0, wh_min - margin)
+            if wh_max > y_max:
+                y_max = wh_max + margin
+        else:
+            # Design capacity unknown — fall back to data-driven scaling.
+            eol = None
+            margin = max((wh_max - wh_min) * 0.2, 0.5)
+            y_min = max(0, wh_min - margin)
+            y_max = wh_max + margin
 
         t_min = data[0]["ts"].timestamp()
         t_max = data[-1]["ts"].timestamp()
@@ -1114,14 +1145,9 @@ class VoltaireWindow(Adw.ApplicationWindow):
         cr.rectangle(PAD_L, PAD_T, plot_w, plot_h + 1)
         cr.clip()
 
-        # Fill
-        cr.set_source_rgba(r, g, b, ALPHA_FILL)
-        cr.move_to(tx(data[0]["ts"]), ty(y_min))
-        for pt in data:
-            cr.line_to(tx(pt["ts"]), ty(pt["wh"]))
-        cr.line_to(tx(data[-1]["ts"]), ty(y_min))
-        cr.close_path()
-        cr.fill()
+        # No area fill on this chart: with the y-axis anchored to the
+        # design/EOL band the fill would cover most of the plot, and the
+        # area under a degradation trend doesn't encode anything anyway.
 
         # Line + dots
         cr.set_source_rgba(r, g, b, 0.9)
@@ -1131,11 +1157,16 @@ class VoltaireWindow(Adw.ApplicationWindow):
             cr.line_to(tx(pt["ts"]), ty(pt["wh"]))
         cr.stroke()
 
-        for pt in data:
-            cx, cy = tx(pt["ts"]), ty(pt["wh"])
-            cr.arc(cx, cy, 3.5, 0, 2 * math.pi)
-            cr.set_source_rgba(r, g, b, 0.9)
-            cr.fill()
+        # Per-day dots merge into a solid bar as the never-pruned rollup
+        # grows, so only draw them while the series is short enough for
+        # individual days to be distinguishable.
+        MAX_DOTS = 60
+        if len(data) <= MAX_DOTS:
+            for pt in data:
+                cx, cy = tx(pt["ts"]), ty(pt["wh"])
+                cr.arc(cx, cy, 3.5, 0, 2 * math.pi)
+                cr.set_source_rgba(r, g, b, 0.9)
+                cr.fill()
 
         cr.restore()
 
@@ -1153,6 +1184,25 @@ class VoltaireWindow(Adw.ApplicationWindow):
             xb, yb, tw, th = cr.text_extents(lbl)[:4]
             cr.set_source_rgba(txt_r, txt_g, txt_b, 0.7)
             cr.move_to(PAD_L - tw - 6, y + th / 2)
+            cr.show_text(lbl)
+
+        # 80%-of-design reference line: the conventional end-of-life
+        # threshold, drawn faint and dashed so the trend can be judged
+        # against it at a glance.
+        if eol is not None and y_min <= eol <= y_max:
+            y_eol = ty(eol)
+            cr.save()
+            cr.set_source_rgba(txt_r, txt_g, txt_b, 0.35)
+            cr.set_line_width(1.0)
+            cr.set_dash([4.0, 4.0])
+            cr.move_to(PAD_L, y_eol)
+            cr.line_to(width - PAD_R, y_eol)
+            cr.stroke()
+            cr.restore()
+            lbl = "80%"
+            xb, yb, tw, th = cr.text_extents(lbl)[:4]
+            cr.set_source_rgba(txt_r, txt_g, txt_b, 0.55)
+            cr.move_to(width - PAD_R - tw, y_eol - 4)
             cr.show_text(lbl)
 
         # X labels — anchor each label to an actual data point rather than to

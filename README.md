@@ -65,7 +65,7 @@ Voltaire is a battery hub with four views:
 - Design capacity vs. current full capacity (health percentage)
 - Cycle count
 - Current voltage
-- Full capacity trend chart — daily average plotted over the battery's full recorded life (drawn from a permanent daily rollup, so it is not capped by the 30-day raw-data prune); shows a "collecting data" message until 7 days of readings have accumulated
+- Full capacity trend chart — daily average plotted over the battery's full recorded life (drawn from a permanent daily rollup, so it is not capped by the 30-day raw-data prune); the y-axis is anchored to the design-capacity-to-80% band with a dashed line at the conventional 80% end-of-life threshold, so small day-to-day variation isn't stretched into a false cliff; shows a "collecting data" message until 7 days of readings have accumulated
 
 ### Processes
 - Top battery consumers ranked by CPU time used within the selected window

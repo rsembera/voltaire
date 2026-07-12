@@ -1,3 +1,19 @@
+voltaire (1.1.3) stable; urgency=medium
+
+  * Health chart y-axis is now anchored to the meaningful band — design
+    capacity at the top, the conventional 80%-of-design end-of-life
+    threshold near the bottom — instead of auto-scaling to the data's
+    min/max, which stretched fraction-of-a-percent variation into a
+    false cliff. A dashed reference line marks the 80% threshold. Falls
+    back to data-driven scaling if design capacity is unavailable, and
+    widens rather than clips if readings ever escape the band.
+  * Removed the area fill on the health chart (covered most of the plot
+    with the anchored baseline and encoded nothing) and per-day dots are
+    skipped once the series exceeds 60 days, where they merge into a
+    solid bar.
+
+ -- Richard Sembera <richard@lightinextension.ca>  Sat, 11 Jul 2026 23:07:37 -0400
+
 voltaire (1.1.2) stable; urgency=medium
 
   * Gap AC-state inference now reads each gap's own recorded charge thresholds
