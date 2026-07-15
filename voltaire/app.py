@@ -96,7 +96,18 @@ def _parse_rows(rows, gap_threshold=150.0):
     prev_ts = None
     prev_ac = None  # ac_online value of the row just before the current iteration
     for row in rows:
-        power_w = row["power_now_uw"] / 1_000_000 if row["power_now_uw"] else 0.0
+        # power_now_uw only means "system power draw" while the battery is
+        # discharging. On AC it is either the charge rate into the battery
+        # (25-40W spikes that would dominate the y-axis) or a flat 0 while
+        # holding at the threshold (which falsely reads as "the machine
+        # draws nothing"). Neither belongs on a chart titled Power Draw, so
+        # non-discharging rows carry no power value — the chart renders
+        # those stretches blank, and the Battery Level chart above already
+        # tells the AC story.
+        if row["status"] == "Discharging":
+            power_w = row["power_now_uw"] / 1_000_000 if row["power_now_uw"] else 0.0
+        else:
+            power_w = None
         ts = row["timestamp"]
         cur_ac = row["ac_online"]
         if prev_ts:
@@ -137,7 +148,7 @@ def _parse_rows(rows, gap_threshold=150.0):
         is_charging = (cur_ac == 1) if cur_ac is not None else (row["status"] == "Charging")
         data.append({"ts": _ts_local(ts),
                      "capacity_pct": row["capacity_pct"],
-                     "power_w": round(power_w, 2),
+                     "power_w": round(power_w, 2) if power_w is not None else None,
                      "charging": is_charging, "gap": False})
     return data
 

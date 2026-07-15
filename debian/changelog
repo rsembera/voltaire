@@ -1,3 +1,16 @@
+voltaire (1.1.4) stable; urgency=medium
+
+  * History power chart now plots on-battery (discharging) samples only.
+    On AC, the battery power sensor reports the charge rate (25-40W
+    spikes that dominated the auto-scaled y-axis and squashed the real
+    system-draw trace) or a flat zero while holding at the threshold
+    (which falsely read as the machine drawing nothing). Neither is
+    system power draw, so AC stretches now render blank; the Battery
+    Level chart above already conveys AC state. The y-axis scales to the
+    discharge data alone.
+
+ -- Richard Sembera <richard@lightinextension.ca>  Tue, 14 Jul 2026 22:49:58 -0400
+
 voltaire (1.1.3) stable; urgency=medium
 
   * Health chart y-axis is now anchored to the meaningful band — design

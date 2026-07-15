@@ -54,7 +54,7 @@ Voltaire is a battery hub with four views:
 
 ### History
 - Battery level over time (24-hour, 48-hour, weekly views)
-- Power draw trends
+- Power draw trends — plotted for on-battery (discharging) periods only, since that's when the battery reading reflects actual system consumption; on AC the sensor reports charge rate or zero, so those stretches are left blank rather than plotted misleadingly
 - Charging/discharging segments colour-coded (blue = on battery, green = on AC — charging or held at the threshold, grey = genuinely uncertain). Across a data gap the colour is inferred from how the battery level moved, not from the AC flag alone — capacity can only rise on AC — so a gap is left grey only when the level is inconclusive (e.g. flat across a long gap)
 - Suspend gap handling with charging inference across gaps; the gap threshold scales with the configured sampling interval
 - Gap periods shown as dashed lines with faint fill — inferred, not measured
