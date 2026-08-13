@@ -10,7 +10,7 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 
 ## Status
 
-**v1.0.2** — Feature-complete, in daily use on Apollo (ThinkPad X13 Gen 6) since April 2026. See [debian/changelog](debian/changelog) for the bug-fix history.
+**v1.1.4** — Feature-complete, in daily use on Apollo (ThinkPad X13 Gen 6) since April 2026. See [debian/changelog](debian/changelog) for the bug-fix history.
 
 ### What's Done
 - Dashboard with live battery stats, drain rate (current + session average), auto-refreshing every 5s
@@ -127,7 +127,7 @@ If editing manually, restart the daemon to apply: `systemctl --user restart volt
 ### From .deb package (recommended)
 
 ```bash
-sudo dpkg -i voltaire_1.0.2_all.deb
+sudo dpkg -i voltaire_*_all.deb
 sudo apt-get install -f   # install any missing dependencies
 systemctl --user enable --now voltaire-daemon.service
 ```
