@@ -1,3 +1,9 @@
 #!/usr/bin/make -f
+# Files are placed explicitly by debian/install; no Python build step is
+# needed. dh_python3 still runs (via --with python3) to fill in
+# ${python3:Depends} and byte-compile the installed modules.
 %:
-	dh $@ --with python3 --buildsystem=pybuild
+	dh $@ --with python3
+
+override_dh_auto_configure override_dh_auto_build override_dh_auto_test override_dh_auto_install override_dh_auto_clean:
+	@:

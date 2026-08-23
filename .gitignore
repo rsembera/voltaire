@@ -5,3 +5,11 @@ dist/
 build/
 .eggs/
 *.db
+
+# dpkg-buildpackage debris
+debian/.debhelper/
+debian/debhelper-build-stamp
+debian/files
+debian/*.debhelper
+debian/*.substvars
+debian/voltaire/
