@@ -10,9 +10,13 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 
 ## Status
 
-**v1.1.4** — Feature-complete, in daily use on Apollo (ThinkPad X13 Gen 6) since April 2026. See [debian/changelog](debian/changelog) for the bug-fix history.
+**v1.1.4** — Feature-complete, in daily use since April 2026. See [debian/changelog](debian/changelog) for the bug-fix history.
 
-### What's Done
+### Tested on
+
+Developed and used daily on a ThinkPad X13 Gen 6 (Intel Core Ultra) running Debian 13 "Trixie" with GNOME 48 on Wayland — GTK 4.18, Libadwaita 1.7. It should work on any distribution with GTK 4.10+ and Libadwaita 1.4+, but that is expectation, not verification. Voltaire reads `/sys/class/power_supply/` directly, so hardware whose firmware reports odd values there will show odd values here. Multi-battery aggregation is implemented but has only been exercised on single-battery machines.
+
+### Features
 - Dashboard with live battery stats, drain rate (current + session average), auto-refreshing every 5s
 - History with native Cairo charts, charging/discharging colour coding, suspend gap handling, fixed time windows (24h/48h/7d)
 - History anchors to last known value before the window, so the full time range always displays correctly
@@ -126,6 +130,8 @@ If editing manually, restart the daemon to apply: `systemctl --user restart volt
 
 ### From .deb package (recommended)
 
+Download the latest `.deb` from the [Releases page](https://github.com/rsembera/voltaire/releases), then:
+
 ```bash
 sudo dpkg -i voltaire_*_all.deb
 sudo apt-get install -f   # install any missing dependencies
@@ -176,10 +182,11 @@ If you still see a grey segment despite definitely being plugged in, it means th
 
 ## Roadmap
 
-### Future
-
 - **System tray indicator** — once GNOME/Wayland properly supports it
-- **Packaging** — `.deb` binary release
+
+## Contributing
+
+Bug reports are welcome, especially from hardware other than the one it was built on — please include your laptop model, distribution, and the output of `cat /sys/class/power_supply/BAT*/uevent`. Feature requests are read but the app is deliberately small, so most will be declined. Pull requests for bug fixes are welcome; please open an issue first for anything larger.
 
 ## Why "Voltaire"?
 

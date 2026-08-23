@@ -3,6 +3,7 @@ voltaire/daemon.py usr/lib/python3/dist-packages/voltaire/
 voltaire/database.py usr/lib/python3/dist-packages/voltaire/
 voltaire/reader.py usr/lib/python3/dist-packages/voltaire/
 voltaire/__init__.py usr/lib/python3/dist-packages/voltaire/
+voltaire/config.py usr/lib/python3/dist-packages/voltaire/
 bin/voltaire usr/bin/
 bin/voltaire-daemon usr/bin/
 voltaire-daemon.service usr/lib/systemd/user/
