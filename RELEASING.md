@@ -61,10 +61,12 @@ The version printed must be $VERSION and the path must be
 ## 4. Checksum
 
 ```bash
-sha256sum ../voltaire_${VERSION}_all.deb
+cd .. && sha256sum voltaire_${VERSION}_all.deb > SHA256SUMS && sha256sum -c SHA256SUMS
 ```
 
-Goes in the release notes below.
+The hash goes in the release notes below; the `SHA256SUMS` file gets attached
+to the Release alongside the `.deb` (step 7), so users can run
+`sha256sum -c SHA256SUMS` on their download.
 
 ## 5. Screenshots — only if the UI changed
 
@@ -85,7 +87,14 @@ git push origin v${VERSION}
 ## 7. GitHub Release
 
 Releases → Draft a new release → tag `v${VERSION}` → title `Voltaire ${VERSION}`
-→ attach `voltaire_${VERSION}_all.deb`.
+→ attach `voltaire_${VERSION}_all.deb` **and** `SHA256SUMS`.
+
+Or from the command line, once the tag is pushed:
+
+```bash
+gh release create v${VERSION} voltaire_${VERSION}_all.deb SHA256SUMS \
+  --title "Voltaire ${VERSION}" --notes-file notes.md
+```
 
 Body template — fill from this, never copy-paste a previous release's notes
 (that is exactly how stale version strings escape):
