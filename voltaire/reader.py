@@ -45,11 +45,18 @@ def find_batteries():
     return list(_supplies_of_type("Battery"))
 
 
-def find_ac_adapter():
-    """Return the first AC adapter path, or None."""
-    for candidate in _supplies_of_type("Mains"):
-        return candidate
-    return None
+def read_ac_online():
+    """1 if any AC adapter is online, 0 if all are offline, None if unknown.
+
+    Some machines expose more than one Mains-type supply (a barrel jack and
+    a dock, say). Reading only the first could report "unplugged" while the
+    other one is powering the machine.
+    """
+    states = [_read_int(p / "online") for p in _supplies_of_type("Mains")]
+    states = [s for s in states if s is not None]
+    if not states:
+        return None
+    return 1 if any(s == 1 for s in states) else 0
 
 
 def battery_present():
@@ -144,7 +151,6 @@ def read_battery():
         return {k: None for k in _BATTERY_KEYS}
 
     readings = [_read_one_battery(p) for p in bats]
-    ac_path = find_ac_adapter()
 
     energy_now = _sum_or_none(r["energy_now_uwh"] for r in readings)
     energy_full = _sum_or_none(r["energy_full_uwh"] for r in readings)
@@ -189,7 +195,7 @@ def read_battery():
             r["charge_start_threshold"] for r in readings),
         "charge_end_threshold": _first_not_none(
             r["charge_end_threshold"] for r in readings),
-        "ac_online": _read_int(ac_path / "online") if ac_path else None,
+        "ac_online": read_ac_online(),
     }
 
 
