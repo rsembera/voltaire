@@ -27,7 +27,7 @@ Developed and used daily on a ThinkPad X13 Gen 6 (Intel Core Ultra) running Debi
 - Session drain rate resets automatically on plug/unplug and wake from sleep
 - User config file at `~/.config/voltaire/voltaire.conf` — enable/disable notifications, adjust thresholds, set sampling interval
 - Preferences window — gear icon in header bar opens an in-app settings UI; applies and restarts daemon automatically
-- CSV export — export full battery history from the Preferences window
+- CSV export — export the raw battery samples (the last 30 days) from the Preferences window
 - Auto-prune raw battery & process logs older than 30 days (the daily capacity rollup that feeds the health trend is kept permanently)
 - Graceful "no battery" message on desktops
 - Dark/light mode support via Adwaita StyleManager

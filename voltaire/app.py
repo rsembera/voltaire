@@ -466,21 +466,24 @@ class VoltaireWindow(Adw.ApplicationWindow):
         notif_row = Adw.SwitchRow()
         notif_row.set_title("Enable Notifications")
         notif_row.set_subtitle("Low battery warnings and charged alerts")
-        notif_row.set_active(cfg.getboolean("notifications", "enabled"))
+        notif_row.set_active(
+            _cfg_get(cfg, "getboolean", "notifications", "enabled", True))
         notif_group.add(notif_row)
 
         # Low battery threshold
         low_row = Adw.SpinRow.new_with_range(1, 50, 1)
         low_row.set_title("Low Battery Warning")
         low_row.set_subtitle("Percentage at which to warn")
-        low_row.set_value(cfg.getint("notifications", "low_battery_pct"))
+        low_row.set_value(
+            _cfg_get(cfg, "getint", "notifications", "low_battery_pct", 20))
         notif_group.add(low_row)
 
         # Critical battery threshold
         crit_row = Adw.SpinRow.new_with_range(1, 30, 1)
         crit_row.set_title("Critical Battery Warning")
         crit_row.set_subtitle("Percentage at which to send urgent alert")
-        crit_row.set_value(cfg.getint("notifications", "critical_battery_pct"))
+        crit_row.set_value(
+            _cfg_get(cfg, "getint", "notifications", "critical_battery_pct", 10))
         notif_group.add(crit_row)
 
         # --- Daemon group ---
@@ -492,18 +495,19 @@ class VoltaireWindow(Adw.ApplicationWindow):
         interval_row = Adw.SpinRow.new_with_range(10, 300, 10)
         interval_row.set_title("Sampling Interval")
         interval_row.set_subtitle("Seconds between battery readings")
-        interval_row.set_value(cfg.getint("daemon", "interval_seconds"))
+        interval_row.set_value(
+            _cfg_get(cfg, "getint", "daemon", "interval_seconds", 60))
         daemon_group.add(interval_row)
 
         # --- Data Export group ---
         export_group = Adw.PreferencesGroup()
         export_group.set_title("Data Export")
-        export_group.set_description("Export all battery history to a CSV file")
+        export_group.set_description("Export the recorded battery samples to a CSV file")
         page.add(export_group)
 
         export_row = Adw.ActionRow()
         export_row.set_title("Export Battery History")
-        export_row.set_subtitle("All recorded data as a CSV file")
+        export_row.set_subtitle("Every sample from the last 30 days")
         export_btn = Gtk.Button(label="Export…")
         export_btn.set_valign(Gtk.Align.CENTER)
         export_btn.connect("clicked", self._export_csv, win)
@@ -515,7 +519,9 @@ class VoltaireWindow(Adw.ApplicationWindow):
         page.add(save_group)
 
         save_row = Adw.ActionRow()
-        save_row.set_title("Apply & Restart Daemon")
+        # Row titles are Pango markup: a bare "&" fails to parse and the
+        # title is dropped, so it has to be written as an entity.
+        save_row.set_title("Apply &amp; Restart Daemon")
         save_row.set_subtitle("Saves settings and restarts the background service")
         save_btn = Gtk.Button(label="Apply")
         save_btn.add_css_class("suggested-action")
@@ -558,12 +564,22 @@ class VoltaireWindow(Adw.ApplicationWindow):
         # recompute now so the charts reflect the new setting immediately.
         self._refresh_gap_threshold()
 
-        # Signal the daemon to reload config
-        self._restart_daemon()
-        win.close()
+        # Restart the daemon so it picks up the new config. If that fails,
+        # keep the window open and say so — the settings are saved, but
+        # nothing is using them yet.
+        if self._restart_daemon():
+            win.close()
+        else:
+            toast = Adw.Toast.new(
+                "Settings saved, but the daemon could not be restarted")
+            toast.set_timeout(6)
+            win.add_toast(toast)
 
     def _restart_daemon(self):
-        """Restart the voltaire daemon via systemctl so it picks up new config."""
+        """Restart the daemon via systemctl so it picks up new config.
+
+        Returns True if the restart succeeded.
+        """
         try:
             import subprocess
             result = subprocess.run(
@@ -572,11 +588,12 @@ class VoltaireWindow(Adw.ApplicationWindow):
             )
             if result.returncode == 0:
                 log.info("Daemon restarted successfully")
-            else:
-                log.warning("Daemon restart returned %d: %s",
-                            result.returncode, result.stderr.decode().strip())
+                return True
+            log.warning("Daemon restart returned %d: %s",
+                        result.returncode, result.stderr.decode().strip())
         except (FileNotFoundError, subprocess.TimeoutExpired) as e:
             log.warning("Could not restart daemon: %s", e)
+        return False
 
     def _export_csv(self, _btn, prefs_win):
         """Open a save dialog and write all battery history to CSV."""
@@ -611,7 +628,9 @@ class VoltaireWindow(Adw.ApplicationWindow):
         import csv
         rows = self.conn.execute(
             """SELECT timestamp, capacity_pct, status, ac_online,
-                      power_now_uw, energy_now_uwh, energy_full_uwh
+                      power_now_uw, energy_now_uwh, energy_full_uwh,
+                      energy_full_design_uwh, voltage_now_uv, cycle_count,
+                      charge_start_threshold, charge_end_threshold
                FROM battery_log
                ORDER BY timestamp ASC"""
         ).fetchall()
@@ -621,12 +640,16 @@ class VoltaireWindow(Adw.ApplicationWindow):
             writer.writerow([
                 "timestamp_utc", "capacity_pct", "status", "ac_online",
                 "power_w", "energy_now_wh", "energy_full_wh",
+                "energy_full_design_wh", "voltage_v", "cycle_count",
+                "charge_start_threshold", "charge_end_threshold",
             ])
             for row in rows:
                 # 'is not None' — a legitimate 0 reading must not become a blank cell
                 power_w        = row["power_now_uw"]   / 1_000_000 if row["power_now_uw"]   is not None else ""
                 energy_now_wh  = row["energy_now_uwh"]  / 1_000_000 if row["energy_now_uwh"]  is not None else ""
                 energy_full_wh = row["energy_full_uwh"] / 1_000_000 if row["energy_full_uwh"] is not None else ""
+                design_wh      = row["energy_full_design_uwh"] / 1_000_000 if row["energy_full_design_uwh"] is not None else ""
+                voltage_v      = row["voltage_now_uv"] / 1_000_000 if row["voltage_now_uv"] is not None else ""
                 writer.writerow([
                     row["timestamp"],
                     row["capacity_pct"],
@@ -635,6 +658,11 @@ class VoltaireWindow(Adw.ApplicationWindow):
                     power_w,
                     energy_now_wh,
                     energy_full_wh,
+                    design_wh,
+                    voltage_v,
+                    row["cycle_count"],
+                    row["charge_start_threshold"],
+                    row["charge_end_threshold"],
                 ])
 
     # ------------------------------------------------------------------
@@ -1488,8 +1516,16 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
     def _update_drain_rates(self, bat, status):
         if status != "Discharging":
-            self.drain_current_suffix.set_label("— (charging)")
-            self.drain_session_suffix.set_label("— (charging)")
+            # Only say "charging" when it is: on AC the pack is often idle
+            # ("Not charging" between the thresholds, or "Full").
+            if status == "Charging":
+                idle = "— (charging)"
+            elif bat.get("ac_online") == 1:
+                idle = "— (on AC)"
+            else:
+                idle = "—"
+            self.drain_current_suffix.set_label(idle)
+            self.drain_session_suffix.set_label(idle)
             self.drain_session_row.set_subtitle("Current awake stretch on battery")
             return
 
