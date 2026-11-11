@@ -1518,7 +1518,10 @@ class VoltaireApp(Adw.Application):
         super().__init__(application_id="ca.lightinextension.voltaire")
 
     def do_activate(self):
-        win = VoltaireWindow(application=self)
+        # Launching Voltaire while it is already running re-activates this
+        # same process — present the existing window rather than building a
+        # second one (with its own timers and database connection).
+        win = self.props.active_window or VoltaireWindow(application=self)
         win.present()
 
 
