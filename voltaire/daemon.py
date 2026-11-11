@@ -274,11 +274,13 @@ def rollup_capacity(conn):
 
     capacity_daily is the long-term store the 30-day prune never touches, so
     the capacity-health trend survives well beyond raw battery_log retention.
-    Idempotent: re-rolling a day overwrites its summary, so calling this every
-    cycle simply keeps today's row current and finalises each past day at its
-    last write before midnight. Days are grouped in *local* time to match how
-    the chart presents them. The 31-day window lets the timestamp index narrow
-    the scan; older days are already finalised here and never need re-rolling.
+    Idempotent: calling this every cycle keeps today's row current. A day's
+    summary is only replaced by one built from at least as many samples, so
+    once the 30-day prune starts eating into a day's raw rows, the complete
+    summary stands rather than being overwritten by one computed from the
+    leftover tail of that day. Days are grouped in *local* time to match how
+    the chart presents them. The 31-day window lets the timestamp index
+    narrow the scan.
     """
     try:
         conn.execute(
@@ -298,7 +300,8 @@ def rollup_capacity(conn):
                    energy_full_uwh        = excluded.energy_full_uwh,
                    energy_full_design_uwh = excluded.energy_full_design_uwh,
                    cycle_count            = excluded.cycle_count,
-                   sample_count           = excluded.sample_count"""
+                   sample_count           = excluded.sample_count
+               WHERE excluded.sample_count >= capacity_daily.sample_count"""
         )
         conn.commit()
     except Exception:
