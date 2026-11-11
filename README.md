@@ -10,7 +10,7 @@ A lightweight battery hub for Linux. Because you shouldn't need to install a com
 
 ## Status
 
-**v1.1.4** — Feature-complete, in daily use since April 2026. See [debian/changelog](debian/changelog) for the bug-fix history.
+**v1.1.5** — Feature-complete, in daily use since April 2026. See [debian/changelog](debian/changelog) for the bug-fix history.
 
 ### Tested on
 

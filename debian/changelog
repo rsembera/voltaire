@@ -1,3 +1,48 @@
+voltaire (1.1.5) stable; urgency=medium
+
+  * Packaged launcher fixed: the .deb's desktop entry carried an
+    unexpanded install placeholder in Exec, so the 1.1.4 package had no
+    working launcher. It now runs /usr/bin/voltaire.
+  * Package dependencies completed: python3-gi-cairo (the charts cannot
+    draw without it) and libnotify-bin (notifications failed silently
+    without notify-send); GTK >= 4.10 and Libadwaita >= 1.4 are now
+    enforced. Icons ship at real 256 and 512 px sizes. The pre-sleep
+    hook uses runuser instead of sudo, which is not always installed.
+  * Notifications: "Battery Low" no longer follows "Battery Critical"
+    when the daemon starts or resumes already below the critical level;
+    "Battery Charged" no longer fires on every daemon start while idling
+    on AC at the charge ceiling.
+  * A charge-start threshold of 0 (the firmware default for "not set")
+    is now treated as unset. Previously it silenced the stuck-charger
+    alert and the pre-sleep warning, and left clear on-battery drains
+    across a gap drawn grey.
+  * History chart: a level that dropped while still near the charge
+    ceiling is no longer drawn as "on AC"; inferred stretches at the
+    left edge of the window are dashed like those in mid-chart; gaps are
+    judged against the sampling interval each sample was recorded at, so
+    changing the interval no longer turns older history into gaps.
+  * Daily capacity rollup: a finished day's summary is no longer
+    overwritten by a partial one as the 30-day prune removes its raw
+    rows. (Sample counts already affected cannot be restored; the
+    capacity values themselves were barely touched.)
+  * Launching Voltaire while it is running presents the existing window
+    instead of opening a second one.
+  * Preferences opens even if the config file holds a malformed value,
+    reports a failed daemon restart instead of closing silently, and the
+    "Apply & Restart Daemon" row title now renders.
+  * AC counts as online if any adapter is online, not only the first.
+  * Processes: a new process's first interval is now counted, so bursty
+    work such as builds is no longer under-reported.
+  * Drain rate reads "(on AC)" rather than "(charging)" when the battery
+    is idle on AC. CSV export gains design capacity, voltage, cycle
+    count and charge thresholds.
+  * Daemon sleeps through each interval in a single wait and no longer
+    writes a journal line per sample.
+  * Added a unit-test suite for gap inference, gap detection,
+    notification state and the capacity rollup.
+
+ -- Richard Sembera <richard@lightinextension.ca>  Tue, 10 Nov 2026 21:13:54 -0500
+
 voltaire (1.1.4) stable; urgency=medium
 
   * History power chart now plots on-battery (discharging) samples only.
