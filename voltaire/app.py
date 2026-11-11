@@ -64,6 +64,9 @@ def _infer_gap_charging(prev_cap, resume_cap, gap_secs,
     and report uncertainty (long gaps).
     """
     delta = resume_cap - prev_cap
+    # A start threshold of 0 is the firmware default for "not set"
+    # (thinkpad_acpi reports 0/100) — it is not a floor to judge against.
+    charge_start = charge_start or None
 
     # Capacity climbed — only possible on AC.
     if delta >= _GAP_RISE_MIN:
@@ -71,8 +74,12 @@ def _infer_gap_charging(prev_cap, resume_cap, gap_secs,
     # Fell below the charger's maintenance floor — a plugged pack can't.
     if charge_start is not None and resume_cap < charge_start:
         return False
-    # Resumed pinned at (or full to) the charge ceiling — held there by AC.
-    if charge_end is not None and resume_cap >= charge_end - _GAP_CEIL_MARGIN:
+    # Resumed pinned at (or full to) the charge ceiling without having lost
+    # ground — held there by AC. A pack that visibly dropped while still near
+    # the ceiling (100→97 asleep on battery) is not evidence of AC, and falls
+    # through to the rules below.
+    if (charge_end is not None and resume_cap >= charge_end - _GAP_CEIL_MARGIN
+            and delta > -_GAP_RISE_MIN):
         return True
     # No charge thresholds to lean on, but a clear net drop — on battery.
     if charge_start is None and delta <= -_GAP_DROP_MIN:
@@ -894,12 +901,13 @@ class VoltaireWindow(Adw.ApplicationWindow):
                 "gap": False,
             }
 
-            if self._history_data and charged is not False:
-                # Insert a gap sentinel pair so the level line draws with the
-                # inferred state (green=charging, grey=uncertain) across the
-                # stretch from cutoff to first real data point. For a clearly
-                # discharging stretch (charged=False) we skip this — the
-                # default blue line rendering is already correct.
+            if self._history_data and gap_secs > self._gap_threshold:
+                # The window opens inside a real data gap: insert a gap
+                # sentinel pair so the stretch from the cutoff to the first
+                # real data point draws dashed in its inferred colour, exactly
+                # like a gap in mid-chart (blue included — an inferred
+                # on-battery stretch is still inferred). When sampling was
+                # continuous across the cutoff there is nothing to mark.
                 first = self._history_data[0]
                 self._history_data.insert(0, {
                     "ts": first["ts"],
