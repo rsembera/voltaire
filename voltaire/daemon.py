@@ -75,6 +75,8 @@ class NotificationState:
         self.low_notified      = False
         self.critical_notified = False
         self.charged_notified  = False
+        # True until the first check() — see the start-up guard there.
+        self._first_check      = True
         # Track when we first noticed "plugged in but not charging" below threshold.
         # If this persists for >10 min, fire a notification (once per occurrence).
         self._stuck_since      = None
@@ -101,6 +103,10 @@ class NotificationState:
                 )
                 log.info("Sent critical battery notification (%d%%)", pct)
                 self.critical_notified = True
+                # Critical supersedes low. Without this, arriving already
+                # below the critical level (resume, daemon start) sent
+                # "Battery Low" one cycle after "Battery Critical".
+                self.low_notified = True
 
             elif pct <= self.low_pct and not self.low_notified:
                 notify(
@@ -116,6 +122,14 @@ class NotificationState:
             self.low_notified = False
         if is_charging or pct > self.critical_pct:
             self.critical_notified = False
+
+        # A daemon (re)start while already sitting on AC at the ceiling is
+        # not a "just finished charging" event — without this guard every
+        # boot and every Preferences → Apply announced it again.
+        if self._first_check:
+            self._first_check = False
+            if is_charging and pct >= charge_end:
+                self.charged_notified = True
 
         if is_charging and pct >= charge_end and not self.charged_notified:
             notify(
@@ -142,14 +156,19 @@ class NotificationState:
         # trade-off is that 10+ minutes of sustained load exceeding an
         # underpowered charger's output also fires; that's accepted, since
         # it's a situation worth being told about anyway.
-        charge_start = bat.get("charge_start_threshold")
+        # A start threshold of 0 is the firmware's way of saying "not set"
+        # (thinkpad_acpi reports 0/100 by default) — treat it as unset, or
+        # "below the start threshold" could never be true.
+        charge_start = bat.get("charge_start_threshold") or None
         ac_plugged = (ac == 1)
         # "Not charging" = AC present, but status isn't Charging and isn't Full.
         # Status can be "Not charging", "Discharging", "Unknown", etc.
         not_charging = status not in ("Charging", "Full")
         # Only flag if we're below the point where the firmware *would* charge.
-        # If charge_start is unset, fall back to any percentage below 95%.
-        threshold = charge_start if charge_start is not None else 95
+        # If charge_start is unset, fall back to 5 points under the charge
+        # ceiling (95% when charging to full). Measuring from the ceiling
+        # keeps an end-only limit such as 80% from reading as stuck.
+        threshold = charge_start if charge_start is not None else charge_end - 5
         below_start = pct < threshold
 
         if ac_plugged and not_charging and below_start:
