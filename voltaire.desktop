@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=Voltaire
 Comment=Lightweight battery hub for Linux
-Exec=%VOLTAIRE_DIR%/voltaire.sh
+Exec=voltaire
 Icon=voltaire
 Terminal=false
 Type=Application
