@@ -38,6 +38,7 @@ Descriptive message, push, clean tree.
 ## 3. Build and actually verify the package
 
 ```bash
+python3 -m unittest discover -s tests   # must pass before anything is built
 dpkg-buildpackage -us -uc -b
 ```
 
@@ -46,6 +47,10 @@ Then prove the artifact, don't admire it:
 ```bash
 # every module present? (config.py was once missing)
 dpkg-deb -c ../voltaire_${VERSION}_all.deb | grep dist-packages/voltaire/
+
+# launcher runs a real command? (1.1.4 shipped an unexpanded placeholder)
+dpkg-deb --fsys-tarfile ../voltaire_${VERSION}_all.deb \
+  | tar -xO ./usr/share/applications/voltaire.desktop | grep '^Exec='
 
 # imports resolve from the package, not the repo
 sudo dpkg -i ../voltaire_${VERSION}_all.deb
