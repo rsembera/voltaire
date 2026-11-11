@@ -4,6 +4,7 @@ Reads battery stats and top processes every minute, logs to SQLite.
 Designed to run as a systemd user service.
 """
 
+import os
 import signal
 import subprocess
 import sys
@@ -27,6 +28,13 @@ PRUNE_INTERVAL_SECONDS = 24 * 3600
 # processes. Used to compute per-interval deltas so the Processes tab
 # reflects recent CPU usage rather than lifetime totals.
 _last_cpu_time = {}
+
+# Boot-clock time of the previous collection cycle, in clock ticks — the
+# same unit and clock as a process's starttime in /proc/<pid>/stat. Lets
+# collect_once tell a process born since the last cycle (its whole CPU time
+# belongs to this interval) from one that merely predates the daemon.
+_CLK_TCK = os.sysconf("SC_CLK_TCK")
+_last_collect_ticks = None
 
 logging.basicConfig(
     level=logging.INFO,
@@ -196,6 +204,7 @@ class NotificationState:
 
 def collect_once(conn):
     """Perform a single data collection cycle."""
+    global _last_collect_ticks
     bat = read_battery()
     if bat["capacity_pct"] is not None:
         conn.execute(
@@ -226,6 +235,7 @@ def collect_once(conn):
     # keep the top N by delta. Selecting top-N on lifetime totals (the old
     # behaviour) meant briefly-busy processes never got logged, and PIDs
     # bouncing in and out of the top 20 kept losing their baselines.
+    now_ticks = time.clock_gettime(time.CLOCK_BOOTTIME) * _CLK_TCK
     processes = read_processes()
     current_seen = set()
     deltas = []
@@ -236,11 +246,19 @@ def collect_once(conn):
         prev = _last_cpu_time.get(key)
         _last_cpu_time[key] = raw
         if prev is None:
-            # First time seeing this process incarnation — no baseline yet,
-            # can't compute a meaningful delta. Baseline is now set for the
-            # next interval. (A recycled PID lands here too: its starttime
-            # differs, so it gets a fresh key rather than the old baseline.)
-            continue
+            # First time seeing this process incarnation. (A recycled PID
+            # lands here too: its starttime differs, so it gets a fresh key
+            # rather than the old baseline.)
+            if (_last_collect_ticks is not None
+                    and proc["starttime"] >= _last_collect_ticks):
+                # Born since the previous cycle: everything it has used so
+                # far, it used in this interval. Skipping it (the old
+                # behaviour) under-reported bursty work such as builds.
+                prev = 0
+            else:
+                # Predates our previous cycle (the daemon has just started):
+                # no baseline, so no meaningful delta until next interval.
+                continue
         if raw < prev:
             # Shouldn't be possible with (pid, starttime) keying — cumulative
             # CPU time is monotonic for a single process — but guard anyway.
@@ -249,6 +267,8 @@ def collect_once(conn):
         if delta <= 0:
             continue  # process didn't use any CPU this interval
         deltas.append((proc["pid"], proc["name"], delta))
+
+    _last_collect_ticks = now_ticks
 
     deltas.sort(key=lambda d: d[2], reverse=True)
     for pid, name, delta in deltas[:TOP_N_PROCESSES]:
