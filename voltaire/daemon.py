@@ -5,6 +5,7 @@ Designed to run as a systemd user service.
 """
 
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -364,6 +365,13 @@ def main():
     """Main daemon loop."""
     signal.signal(signal.SIGTERM, handle_signal)
     signal.signal(signal.SIGINT, handle_signal)
+    # Self-pipe: any signal also writes a byte to this pipe, which wakes the
+    # select() at the bottom of the loop at once. That lets the daemon sleep
+    # through the whole interval in one go and still stop promptly, instead
+    # of waking every second to poll the 'running' flag.
+    wake_r, wake_w = os.pipe()
+    os.set_blocking(wake_w, False)
+    signal.set_wakeup_fd(wake_w)
 
     # Load config, writing defaults if no file exists yet
     write_default()
@@ -400,7 +408,7 @@ def main():
     while running:
         try:
             bat = collect_once(conn)
-            log.info("Collected battery + process snapshot")
+            log.debug("Collected battery + process snapshot")
             if bat["capacity_pct"] is not None and notif_on:
                 notif_state.check(bat)
         except Exception:
@@ -410,10 +418,8 @@ def main():
             prune_old_data(conn)
             last_prune = time.monotonic()
 
-        for _ in range(interval):
-            if not running:
-                break
-            time.sleep(1)
+        if running:
+            select.select([wake_r], [], [], interval)
 
     conn.close()
     log.info("Voltaire daemon stopped")
