@@ -329,6 +329,22 @@ def rollup_capacity(conn):
         log.exception("Error rolling up daily capacity")
 
 
+def record_interval(conn, interval):
+    """Note the sampling interval if it differs from the last one recorded."""
+    try:
+        last = conn.execute(
+            "SELECT interval_seconds FROM sampling_interval"
+            " ORDER BY timestamp DESC LIMIT 1"
+        ).fetchone()
+        if last is None or last[0] != interval:
+            conn.execute(
+                "INSERT OR REPLACE INTO sampling_interval (interval_seconds)"
+                " VALUES (?)", (interval,))
+            conn.commit()
+    except Exception:
+        log.exception("Error recording sampling interval")
+
+
 def prune_old_data(conn):
     """Delete rows older than 30 days.
 
@@ -392,6 +408,7 @@ def main():
 
     conn = get_connection()
     init_db(conn)
+    record_interval(conn, interval)
 
     # Prune old data on startup, then once a day in the loop below —
     # a daemon that runs for months would otherwise never prune again.

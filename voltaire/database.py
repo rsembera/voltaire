@@ -121,6 +121,17 @@ def init_db(conn):
             sample_count INTEGER NOT NULL
         );
 
+        -- Sampling-interval history: one row each time the daemon starts
+        -- with a different interval than last recorded. Lets the History
+        -- chart judge each stretch of samples against the interval it was
+        -- taken at. A handful of rows over the life of an install; never
+        -- pruned. Additive, so no schema-version bump.
+        CREATE TABLE IF NOT EXISTS sampling_interval (
+            timestamp TEXT PRIMARY KEY
+                DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            interval_seconds INTEGER NOT NULL
+        );
+
         CREATE INDEX IF NOT EXISTS idx_battery_log_timestamp
             ON battery_log(timestamp);
 

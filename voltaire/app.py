@@ -1,6 +1,7 @@
 """Voltaire GTK4 application — main entry point."""
 
 import sys
+import bisect
 import math
 import logging
 from datetime import datetime, timedelta, timezone
@@ -38,6 +39,28 @@ def _ts_local(s):
 def _utc_str(dt):
     """Format an aware datetime as a stored-format UTC string for queries."""
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _cfg_get(cfg, getter_name, section, key, fallback):
+    """Read a config value, falling back to a default on malformed input.
+
+    configparser's own fallback only covers *missing* keys; a hand-edited
+    bogus value (interval_seconds = abc) raises ValueError, which would
+    otherwise stop the Preferences window from opening at all.
+    """
+    try:
+        return getattr(cfg, getter_name)(section, key)
+    except ValueError:
+        return fallback
+
+
+def _gap_threshold_for(interval):
+    """Seconds between samples beyond which a stretch counts as a gap.
+
+    2.5x the sampling interval tolerates one missed sample plus scheduling
+    jitter without flagging a gap, with a 150s floor for short intervals.
+    """
+    return max(150.0, interval * 2.5)
 
 
 # Inferring AC state across a data gap (suspend, crash, daemon stopped).
@@ -91,14 +114,28 @@ def _infer_gap_charging(prev_cap, resume_cap, gap_secs,
     return None
 
 
-def _parse_rows(rows, gap_threshold=150.0):
+def _parse_rows(rows, gap_threshold=150.0, interval_history=()):
     """Convert DB rows to list of dicts, inserting gap sentinels.
 
     gap_threshold: seconds between samples beyond which the stretch is
     treated as a gap (suspend, daemon stopped). Must scale with the daemon's
     sampling interval — at the 300s maximum interval a fixed 150s cutoff
     would flag every normal sample pair as a gap.
+
+    interval_history: (timestamp, interval_seconds) pairs, oldest first, as
+    recorded by the daemon each time it starts with a different interval.
+    Samples are judged against the interval in force when they were taken,
+    so changing the interval doesn't turn the older history into one long
+    run of "gaps". Samples older than the first record use gap_threshold.
     """
+    hist_ts = [h[0] for h in interval_history]
+
+    def threshold_at(ts):
+        i = bisect.bisect_right(hist_ts, ts) - 1
+        if i < 0:
+            return gap_threshold
+        return _gap_threshold_for(interval_history[i][1])
+
     data = []
     prev_ts = None
     prev_ac = None  # ac_online value of the row just before the current iteration
@@ -122,7 +159,7 @@ def _parse_rows(rows, gap_threshold=150.0):
                 t1 = _ts_local(prev_ts)
                 t2 = _ts_local(ts)
                 gap = (t2 - t1).total_seconds()
-                if gap > gap_threshold:
+                if gap > max(threshold_at(prev_ts), threshold_at(ts)):
                     prev_cap      = data[-1]["capacity_pct"] if data else 0
                     resume_cap    = row["capacity_pct"]
                     prev_charging = data[-1]["charging"] if data else False
@@ -397,17 +434,12 @@ class VoltaireWindow(Adw.ApplicationWindow):
     def _refresh_gap_threshold(self):
         """Derive the suspend-gap threshold from the daemon sampling interval.
 
-        2.5× the interval tolerates one missed sample plus scheduling jitter
-        without flagging a gap, with a 150s floor for short intervals.
         Recomputed whenever preferences are saved, since the interval is
-        user-configurable up to 300s.
+        user-configurable up to 300s. See _gap_threshold_for.
         """
-        cfg = load_config()
-        try:
-            interval = cfg.getint("daemon", "interval_seconds")
-        except ValueError:
-            interval = 60
-        self._gap_threshold = max(150.0, interval * 2.5)
+        interval = _cfg_get(load_config(), "getint",
+                            "daemon", "interval_seconds", 60)
+        self._gap_threshold = _gap_threshold_for(interval)
 
     def _open_preferences(self, _btn=None):
         """Open the Adw.PreferencesWindow."""
@@ -843,7 +875,10 @@ class VoltaireWindow(Adw.ApplicationWindow):
             (_utc_str(cutoff),),
         ).fetchall()
 
-        self._history_data = _parse_rows(rows, self._gap_threshold)
+        intervals = self.conn.execute(
+            "SELECT timestamp, interval_seconds FROM sampling_interval"
+            " ORDER BY timestamp ASC").fetchall()
+        self._history_data = _parse_rows(rows, self._gap_threshold, intervals)
 
         # Anchor: find the last data point *before* the cutoff and synthesise a
         # point right at the cutoff boundary, so the line always starts at the
