@@ -21,22 +21,26 @@ esac
 
 # Find the battery and AC adapter
 BAT_PATH=""
-AC_PATH=""
+AC_FOUND=""
+AC_ONLINE=0
 for psu in /sys/class/power_supply/*; do
     [ -f "$psu/type" ] || continue
     type=$(cat "$psu/type")
     if [ "$type" = "Battery" ] && [ -z "$BAT_PATH" ]; then
         BAT_PATH="$psu"
-    elif [ "$type" = "Mains" ] && [ -z "$AC_PATH" ]; then
-        AC_PATH="$psu"
+    elif [ "$type" = "Mains" ]; then
+        # Any online adapter counts — some machines expose more than one.
+        AC_FOUND=1
+        if [ "$(cat "$psu/online" 2>/dev/null)" = "1" ]; then
+            AC_ONLINE=1
+        fi
     fi
 done
 
 [ -n "$BAT_PATH" ] || exit 0
-[ -n "$AC_PATH" ] || exit 0
+[ -n "$AC_FOUND" ] || exit 0
 
 # Read state
-AC_ONLINE=$(cat "$AC_PATH/online" 2>/dev/null || echo 0)
 STATUS=$(cat "$BAT_PATH/status" 2>/dev/null || echo "Unknown")
 CAPACITY=$(cat "$BAT_PATH/capacity" 2>/dev/null || echo 100)
 CHARGE_START=$(cat "$BAT_PATH/charge_control_start_threshold" 2>/dev/null || echo 0)
@@ -72,7 +76,9 @@ USER_INFO=$(loginctl list-sessions --no-legend 2>/dev/null | \
 read -r TARGET_UID TARGET_USER <<< "$USER_INFO"
 
 # Fire notification as that user, reaching their DBus session
-sudo -u "$TARGET_USER" \
+# runuser rather than sudo: it is part of util-linux and always present,
+# whereas a Debian system installed with a root password has no sudo.
+runuser -u "$TARGET_USER" -- env \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$TARGET_UID/bus" \
     notify-send \
         --urgency=critical \

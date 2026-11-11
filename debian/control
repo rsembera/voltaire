@@ -11,9 +11,11 @@ Package: voltaire
 Architecture: all
 Depends: ${python3:Depends}, ${misc:Depends},
  python3-gi,
- gir1.2-gtk-4.0,
- gir1.2-adw-1,
- gir1.2-glib-2.0
+ python3-gi-cairo,
+ gir1.2-gtk-4.0 (>= 4.10),
+ gir1.2-adw-1 (>= 1.4),
+ gir1.2-glib-2.0,
+ libnotify-bin
 Description: Lightweight battery hub for Linux
  Voltaire is a GTK4/Libadwaita battery monitoring application for Linux.
  It provides a live dashboard of battery status, historical charge and

@@ -123,7 +123,8 @@ If editing manually, restart the daemon to apply: `systemctl --user restart volt
 
 ## Dependencies
 
-- `python3`, `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-adw-1` (GTK4/Libadwaita)
+- `python3`, `python3-gi`, `python3-gi-cairo`, `gir1.2-gtk-4.0`, `gir1.2-adw-1` (GTK4/Libadwaita)
+- `libnotify-bin` (desktop notifications, via `notify-send`)
 - `sqlite3` (Python stdlib)
 
 ## Installation
