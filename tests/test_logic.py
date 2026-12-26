@@ -231,9 +231,10 @@ class GapLabels(unittest.TestCase):
 
     def setUp(self):
         self.conn = memory_db()
-        self.boot, self.offset = "boot-a", 100.0
+        self.boot, self.offset, self.clock = "boot-a", 100.0, 1000.0
         for name, value in (("boot_id", lambda: self.boot),
-                            ("suspend_offset", lambda: self.offset)):
+                            ("suspend_offset", lambda: self.offset),
+                            ("boot_clock", lambda: self.clock)):
             patch = mock.patch.object(gaps, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -255,16 +256,27 @@ class GapLabels(unittest.TestCase):
 
     def test_steady_sampling_is_not_labelled(self):
         self.sample("2026-01-01T10:00:00")
+        self.clock += 60
         self.sample("2026-01-01T10:01:00")
         self.assertEqual(self.kinds(), [])
 
     def test_sleep_records_time_asleep(self):
         self.sample("2026-01-01T10:00:00")
         self.offset += 7100
+        self.clock += 7200
         self.sample("2026-01-01T12:00:00", pct=62, energy=32_800_000)
         gap = self.conn.execute("SELECT * FROM gap_log").fetchone()
         self.assertEqual((gap["kind"], gap["slept_seconds"]), ("sleep", 7100))
         self.assertEqual((gap["capacity_start"], gap["capacity_end"]), (70, 62))
+
+    def test_clock_change_during_sleep_does_not_distort_it(self):
+        self.sample("2026-01-01T12:00:00")
+        self.offset += 3600
+        self.clock += 3660
+        self.sample("2026-01-01T11:30:00", pct=66, energy=34_900_000)
+        gap = self.conn.execute("SELECT * FROM gap_log").fetchone()
+        self.assertEqual(gap["gap_seconds"], 3660)
+        self.assertAlmostEqual(gaps.sleep_cost(gap)["watts"], 2.07, places=2)
 
     def test_shutdown_and_crash_are_told_apart(self):
         self.sample("2026-01-01T10:00:00")
@@ -278,12 +290,14 @@ class GapLabels(unittest.TestCase):
     def test_daemon_not_running(self):
         self.sample("2026-01-01T10:00:00")
         self.stop()
+        self.clock += 3600
         self.sample("2026-01-01T11:00:00")
         self.assertEqual(self.kinds(), ["stopped"])
 
     def test_quick_restart_with_a_shorter_interval_is_not_a_gap(self):
         self.sample("2026-01-01T10:00:00", interval=300)
         self.stop()
+        self.clock += 290
         self.sample("2026-01-01T10:04:50", interval=60)
         self.assertEqual(self.kinds(), [])
 

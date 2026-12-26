@@ -164,6 +164,7 @@ def init_db(conn):
             id INTEGER PRIMARY KEY CHECK (id = 1),
             sample_time TEXT NOT NULL,
             boot_id TEXT NOT NULL,
+            boot_clock REAL NOT NULL,
             suspend_offset REAL NOT NULL,
             interval_seconds INTEGER NOT NULL,
             clean_stop INTEGER NOT NULL

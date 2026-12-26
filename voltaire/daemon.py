@@ -300,6 +300,7 @@ def collect_once(conn, interval=60):
 def record_gap(conn, sample_id, interval):
     """Label the stretch before a new sample, then note where we are now."""
     boot, offset = gaps.boot_id(), gaps.suspend_offset()
+    clock = gaps.boot_clock()
     new = conn.execute(
         "SELECT * FROM battery_log WHERE id = ?", (sample_id,)).fetchone()
     prev = conn.execute(
@@ -310,8 +311,15 @@ def record_gap(conn, sample_id, interval):
     # The saved state must describe the previous sample. It won't after a
     # spell on 1.1.5, which records samples but knows nothing of this table.
     if state and prev and state["sample_time"] == prev["timestamp"]:
-        gap_seconds = (datetime.fromisoformat(new["timestamp"])
-                       - datetime.fromisoformat(prev["timestamp"])).total_seconds()
+        if boot == state["boot_id"]:
+            # The wall clock may have been corrected in between (time sync
+            # often follows a wake); this one can't be.
+            gap_seconds = clock - state["boot_clock"]
+        else:
+            # Across a reboot there is only the wall clock to go by.
+            gap_seconds = max(0.0, (
+                datetime.fromisoformat(new["timestamp"])
+                - datetime.fromisoformat(prev["timestamp"])).total_seconds())
         threshold = gaps.gap_threshold_for(
             max(interval, state["interval_seconds"]))
         found = gaps.classify(
@@ -334,10 +342,10 @@ def record_gap(conn, sample_id, interval):
 
     conn.execute(
         """INSERT OR REPLACE INTO daemon_state
-               (id, sample_time, boot_id, suspend_offset, interval_seconds,
-                clean_stop)
-           VALUES (1, ?, ?, ?, ?, 0)""",
-        (new["timestamp"], boot, offset, interval))
+               (id, sample_time, boot_id, boot_clock, suspend_offset,
+                interval_seconds, clean_stop)
+           VALUES (1, ?, ?, ?, ?, ?, 0)""",
+        (new["timestamp"], boot, clock, offset, interval))
 
 
 def record_clean_stop(conn, interval):

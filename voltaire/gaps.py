@@ -30,6 +30,11 @@ def boot_id():
         return f.read().strip()
 
 
+def boot_clock():
+    """Seconds since boot, asleep or awake. Unaffected by clock changes."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
 def suspend_offset():
     """Total seconds spent suspended since boot.
 
