@@ -4,6 +4,7 @@ Contributed by Miroslav Fotyi (Dejmon) with the Czech translation.
 """
 
 import gettext
+import logging
 import os
 from pathlib import Path
 
@@ -46,10 +47,19 @@ def _locale_dir():
     return str(checkout) if checkout.is_dir() else "/usr/share/locale"
 
 
-_translation = gettext.translation(
-    _DOMAIN, localedir=_locale_dir(), languages=_language_preferences(),
-    fallback=True)
+def _load():
+    """The user's catalogue, or English if it is missing or damaged."""
+    try:
+        return gettext.translation(
+            _DOMAIN, localedir=_locale_dir(),
+            languages=_language_preferences(), fallback=True)
+    except Exception:
+        logging.getLogger(__name__).warning(
+            "Could not read the translation, using English", exc_info=True)
+        return gettext.NullTranslations()
 
+
+_translation = _load()
 _ = _translation.gettext
 ngettext = _translation.ngettext
 

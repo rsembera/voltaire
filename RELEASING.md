@@ -111,6 +111,7 @@ Install:
     sudo dpkg -i voltaire_${VERSION}_all.deb
     sudo apt-get install -f
     systemctl --user enable --now voltaire-daemon.service
+    systemctl --user restart voltaire-daemon.service   # when upgrading
 
 SHA-256: <from step 4>
 ```

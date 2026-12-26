@@ -20,7 +20,7 @@ Developed and used daily on a ThinkPad X13 Gen 6 (Intel Core Ultra) running Debi
 - Dashboard with live battery stats, drain rate (current + session average), auto-refreshing every 5s
 - History with native Cairo charts, charging/discharging colour coding, suspend gap handling, fixed time windows (24h/48h/7d)
 - History anchors to last known value before the window, so the full time range always displays correctly
-- Sleep report: how long each sleep on battery lasted, and what it cost in charge and average watts. Shutdowns, crashes and times Voltaire wasn't running are listed too
+- Sleep report: how long each sleep on battery lasted, and what it cost in charge and average watts where that can be measured. Shutdowns, crashes and times Voltaire wasn't running are listed too
 - Health view with capacity, cycles, voltage, and full capacity trend chart
 - Processes view with top CPU consumers and level bars (1h/24h toggle), counting only time on battery unless told otherwise
 - Data collection daemon (systemd user service, 60s intervals, AC adapter detection)
@@ -35,7 +35,7 @@ Developed and used daily on a ThinkPad X13 Gen 6 (Intel Core Ultra) running Debi
 - Dark/light mode support via Adwaita StyleManager
 - Custom app icon, GNOME desktop integration
 - Launched from GNOME app list, `voltaire.sh`, or `voltaire` command
-- Zero idle CPU — history charts draw only on demand, no background rendering
+- History charts draw only on demand, with no background rendering
 - History header: legend and latest-data timestamp in a clean single-row layout
 - Auto-refreshes history on tab switch and window focus
 
@@ -65,7 +65,7 @@ Voltaire is a battery hub with four views:
 - Charging/discharging segments colour-coded (blue = on battery, green = on AC — charging or held at the threshold, grey = genuinely uncertain). Across a data gap the colour is inferred from how the battery level moved, not from the AC flag alone — capacity can only rise on AC — so a gap is left grey only when the level is inconclusive (e.g. flat across a long gap)
 - Suspend gap handling with charging inference across gaps; the gap threshold scales with the configured sampling interval
 - Gap periods shown as dashed lines with faint fill — inferred, not measured
-- Sleep and Shutdowns: what each interruption in the window was. A sleep is listed only if it began and ended on battery and lost charge; no wattage is given for sleeps under 30 minutes, because the awake minutes at either end would distort it. Recorded from version 1.2.0 on
+- Sleep and Shutdowns: what each interruption in the window was. Sleeps on a charger aren't listed. A sleep's cost is given only if it can be put down to the sleep itself, and wattage only from 30 minutes up; otherwise it reads "cost unknown". Recorded from version 1.2.0 on
 - Anchor point at window boundary extrapolated from last known reading
 - Native Cairo rendering — zero idle CPU, no background compositor
 
@@ -78,7 +78,7 @@ Voltaire is a battery hub with four views:
 ### Processes
 - Top battery consumers ranked by CPU time used within the selected window
 - Configurable time window (last hour, last 24 hours)
-- "Only count time on battery" (on by default) leaves out work done while plugged in
+- "Only count time on battery" (on by default) leaves out work done while plugged in, including the interval in which the charger was connected or removed
 - Per-process CPU time — a practical proxy for battery impact
 - Relative level bars for visual comparison
 
@@ -150,12 +150,10 @@ systemctl --user enable --now voltaire-daemon.service
 git clone https://github.com/rsembera/voltaire.git
 cd voltaire
 
-# Start the daemon
-systemctl --user enable --now voltaire-daemon.service
-
-# Run the app
-python3 -m voltaire.app
+bash install.sh   # daemon, launcher, icons, translations
 ```
+
+Run it from the checkout and keep the folder: Voltaire runs from there. Translations need `gettext` installed; without it the app is in English.
 
 ## Data Sources
 
@@ -188,7 +186,9 @@ If you still see a grey segment despite definitely being plugged in, it means th
 
 ### Sleep on battery
 
-Voltaire samples the battery before and after a sleep, not during it. If a charger was connected for part of the night and removed again before waking, the sleep still looks like one spent entirely on battery, and its cost will read too low.
+Voltaire samples the battery before and after a sleep, not during it. If a charger was connected for part of the night and removed again before waking, the sleep still looks like one spent entirely on battery, and its cost will read too low. Several short sleeps between two samples are reported as one.
+
+An interruption is called "Shut down or logged out" when Voltaire was stopped in good order and the computer was restarted before it ran again. It can't tell when in between the computer was switched off.
 
 ## Translations
 

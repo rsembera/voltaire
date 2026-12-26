@@ -12,7 +12,7 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Gtk, Adw, GLib
 from voltaire.config import load as load_config, get_config_path
-from voltaire.gaps import gap_threshold_for, sleep_cost
+from voltaire.gaps import gap_threshold_for, sleep_cost, slept_on_battery
 from voltaire.i18n import N_, _, ngettext
 from voltaire.reader import read_battery, battery_present
 from voltaire.database import get_connection, init_db
@@ -69,23 +69,24 @@ def _format_duration(seconds):
 
 
 def _describe_gap(gap):
-    """(title, value) for a gap_log row, or None if there's nothing to say.
-
-    Sleeps whose cost can't honestly be stated (charger connected, no charge
-    lost) are left out.
-    """
+    """(title, value) for a gap_log row, or None for a sleep on a charger."""
     if gap["kind"] == "sleep":
+        if not slept_on_battery(gap):
+            return None
+        title = _("Slept {duration}").format(
+            duration=_format_duration(gap["slept_seconds"]))
         cost = sleep_cost(gap)
         if cost is None:
-            return None
-        value = f"−{cost['pct']}%" if cost["pct"] else _("under 1%")
+            return title, _("cost unknown")
+        value = f"−{cost['pct']:.0f}%" if cost["pct"] >= 1 else _("under 1%")
         if cost["watts"] is not None:
             value += f" · {cost['watts']:.1f} W"
-        return (_("Slept {duration}").format(
-            duration=_format_duration(gap["slept_seconds"])), value)
-    duration = _format_duration(gap["gap_seconds"])
+        return title, value
+    # Zero means the clock went backwards across the reboot.
+    duration = (_format_duration(gap["gap_seconds"])
+                if gap["gap_seconds"] > 0 else "—")
     if gap["kind"] == "shutdown":
-        return _("Shut down"), duration
+        return _("Shut down or logged out"), duration
     if gap["kind"] == "unexpected":
         return _("Ended unexpectedly"), duration
     return _("Voltaire wasn't running"), duration
@@ -94,53 +95,105 @@ def _describe_gap(gap):
 def _process_totals(conn, window, battery_only):
     """CPU time per process name over the window, busiest first.
 
-    battery_only keeps the intervals whose battery sample, written in the
-    same collection cycle, shows the machine running on battery.
+    battery_only keeps the intervals the daemon found on battery at both
+    ends. Rows from before 1.2.0 don't say, and are left out.
     """
-    battery_filter = """
-        AND EXISTS (SELECT 1 FROM battery_log b
-                    WHERE b.timestamp BETWEEN
-                          strftime('%Y-%m-%dT%H:%M:%S', p.timestamp, '-3 seconds')
-                          AND p.timestamp
-                      AND b.status = 'Discharging'
-                      AND b.ac_online IS NOT 1)""" if battery_only else ""
+    battery_filter = "AND on_battery = 1" if battery_only else ""
     # Stored timestamps are UTC ISO-8601 with a 'T' separator; SQLite's
     # default datetime() uses a space, which breaks string comparison for
     # same-day rows ('T' sorts after space, so older rows slip through).
     return conn.execute(
-        f"""SELECT p.name, SUM(p.cpu_time_ms) AS total_cpu
-            FROM process_log p
-            WHERE p.timestamp > strftime('%Y-%m-%dT%H:%M:%S', 'now', ?)
+        f"""SELECT name, SUM(cpu_time_ms) AS total_cpu
+            FROM process_log
+            WHERE timestamp > strftime('%Y-%m-%dT%H:%M:%S', 'now', ?)
             {battery_filter}
-            GROUP BY p.name ORDER BY total_cpu DESC LIMIT 15""",
+            GROUP BY name ORDER BY total_cpu DESC LIMIT 15""",
         (window,)).fetchall()
 
 
-def _power_correction(rows):
+def _process_power_known(conn, window):
+    """True if any process row in the window says whether it was on battery."""
+    return conn.execute(
+        """SELECT 1 FROM process_log
+           WHERE timestamp > strftime('%Y-%m-%dT%H:%M:%S', 'now', ?)
+             AND on_battery IS NOT NULL LIMIT 1""", (window,)).fetchone() is not None
+
+
+def _interval_lookup(conn, default=60):
+    """Return a function giving the sampling interval in force at a timestamp."""
+    history = conn.execute(
+        "SELECT timestamp, interval_seconds FROM sampling_interval"
+        " ORDER BY timestamp ASC").fetchall()
+    starts = [h[0] for h in history]
+
+    def interval_at(ts):
+        i = bisect.bisect_right(starts, ts) - 1
+        return history[i][1] if i >= 0 else default
+    return interval_at
+
+
+def _seconds_between(first, last):
+    """Seconds between two rows' stored timestamps."""
+    return (datetime.fromisoformat(last["timestamp"])
+            - datetime.fromisoformat(first["timestamp"])).total_seconds()
+
+
+def _power_correction(rows, breaks, interval_at):
     """How much faster the battery really empties than its power sensor says.
 
     Some sensors read a few percent off the battery's own energy counter, and
     the time estimate divides one by the other. Compares the two over the
     given samples; 1.0 (no correction) until 5 Wh of use has been seen.
+
+    breaks holds the ids of samples that follow a known interruption. Pairs
+    spanning one are skipped, as are pairs further apart than the sampling
+    interval explains: the sensor says nothing about time spent asleep.
     """
     counted = sensed = 0.0
     prev = None
     for row in rows:
-        usable = (row["status"] == "Discharging" and row["power_now_uw"]
-                  and row["energy_now_uwh"] is not None)
-        if usable and prev is not None:
-            hours = (datetime.fromisoformat(row["timestamp"])
-                     - datetime.fromisoformat(prev["timestamp"])
-                     ).total_seconds() / 3600
-            if 0 < hours <= 330 / 3600:
+        usable = (row["status"] == "Discharging" and row["ac_online"] != 1
+                  and row["power_now_uw"] and row["energy_now_uwh"] is not None)
+        if usable and prev is not None and row["id"] not in breaks:
+            seconds = _seconds_between(prev, row)
+            if 0 < seconds <= interval_at(prev["timestamp"]) * 1.25 + 5:
                 counted += prev["energy_now_uwh"] - row["energy_now_uwh"]
-                sensed += (prev["power_now_uw"] + row["power_now_uw"]) / 2 * hours
+                sensed += ((prev["power_now_uw"] + row["power_now_uw"]) / 2
+                           * seconds / 3600)
         prev = row if usable else None
     if counted < 5_000_000 or sensed <= 0:
         return 1.0
     # Anything further out than this is bad data, not a miscalibrated sensor.
     ratio = counted / sensed
     return ratio if 0.8 <= ratio <= 1.25 else 1.0
+
+
+def _session_samples(conn, interval_at):
+    """Samples of the current awake stretch on battery, oldest first.
+
+    It starts after the last sample on AC or the last recorded interruption,
+    whichever is later. Interruptions from before 1.2.0 weren't recorded, so a
+    long silence between samples counts as one too.
+    """
+    last_ac = conn.execute(
+        """SELECT id FROM battery_log
+           WHERE ac_online = 1 OR status = 'Charging'
+           ORDER BY id DESC LIMIT 1""").fetchone()
+    last_gap = conn.execute(
+        "SELECT end_sample_id FROM gap_log ORDER BY id DESC LIMIT 1").fetchone()
+    start = max(last_ac[0] + 1 if last_ac else 0, last_gap[0] if last_gap else 0)
+    # IS NOT 1 (not != 1): on machines with no detected AC adapter ac_online
+    # is NULL, and NULL != 1 evaluates to NULL — which would exclude every row
+    # and leave the session average stuck forever.
+    rows = conn.execute(
+        """SELECT timestamp, capacity_pct, energy_now_uwh FROM battery_log
+           WHERE id >= ? AND ac_online IS NOT 1 AND status = 'Discharging'
+           ORDER BY id ASC""", (start,)).fetchall()
+    for i in range(len(rows) - 1, 0, -1):
+        if (_seconds_between(rows[i - 1], rows[i])
+                > gap_threshold_for(interval_at(rows[i - 1]["timestamp"]))):
+            return rows[i:]
+    return rows
 
 
 def _session_drain(first, last, energy_full_uwh):
@@ -509,7 +562,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self._update_dashboard()
         GLib.timeout_add_seconds(5, self._update_dashboard)
         self._update_processes()
-        GLib.timeout_add_seconds(60, self._update_processes)
+        GLib.timeout_add_seconds(60, self._refresh_processes_if_shown)
 
         self.stack.connect("notify::visible-child", self._on_tab_changed)
         # Refresh history when window is restored from minimise or brought back into focus
@@ -524,6 +577,8 @@ class VoltaireWindow(Adw.ApplicationWindow):
             self._load_history_data()
         elif name == "health":
             self._load_health_history()
+        elif name == "processes":
+            self._update_processes()
 
     def _on_window_active(self, window, pspec):
         # Only refresh when gaining focus, not losing it
@@ -535,11 +590,16 @@ class VoltaireWindow(Adw.ApplicationWindow):
     # ------------------------------------------------------------------
     def _refresh_power_factor(self):
         """Recompute the sensor correction from the last week of samples."""
-        self._power_factor = _power_correction(self.conn.execute(
-            """SELECT timestamp, status, power_now_uw, energy_now_uwh
+        rows = self.conn.execute(
+            """SELECT id, timestamp, status, ac_online, power_now_uw,
+                      energy_now_uwh
                FROM battery_log
                WHERE timestamp > strftime('%Y-%m-%dT%H:%M:%S', 'now', '-7 days')
-               ORDER BY timestamp ASC"""))
+               ORDER BY id ASC""")
+        breaks = {r[0] for r in self.conn.execute(
+            "SELECT end_sample_id FROM gap_log")}
+        self._power_factor = _power_correction(
+            rows, breaks, _interval_lookup(self.conn))
         return True
 
     def _refresh_gap_threshold(self):
@@ -1146,7 +1206,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
             self.gap_group.remove(old)
         self.gap_rows.clear()
         for gap in self.conn.execute(
-                "SELECT * FROM gap_log WHERE end_time > ? ORDER BY end_time DESC",
+                "SELECT * FROM gap_log WHERE end_time > ? ORDER BY id DESC",
                 (_utc_str(cutoff),)):
             described = _describe_gap(gap)
             if not described:
@@ -1551,6 +1611,11 @@ class VoltaireWindow(Adw.ApplicationWindow):
             self._proc_btn_1h.set_active(False)
         self._update_processes()
 
+    def _refresh_processes_if_shown(self):
+        if self.stack.get_visible_child_name() == "processes":
+            self._update_processes()
+        return True
+
     def _update_processes(self):
         for row in self.proc_rows:
             self.proc_group.remove(row)
@@ -1562,7 +1627,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
         if not rows:
             row = Adw.ActionRow()
-            if battery_only and _process_totals(self.conn, window, False):
+            if battery_only and _process_power_known(self.conn, window):
                 row.set_title(_("No time on battery in this period"))
             else:
                 row.set_title(_("No data yet"))
@@ -1675,10 +1740,9 @@ class VoltaireWindow(Adw.ApplicationWindow):
         return True
 
     def _update_last_sleep(self):
-        """Show the most recent sleep whose cost can be stated."""
+        """Show the most recent sleep on battery."""
         rows = self.conn.execute(
-            """SELECT * FROM gap_log WHERE kind = 'sleep'
-               ORDER BY end_time DESC LIMIT 50""")
+            "SELECT * FROM gap_log WHERE kind = 'sleep' ORDER BY id DESC")
         for gap in rows:
             described = _describe_gap(gap)
             if described:
@@ -1713,50 +1777,17 @@ class VoltaireWindow(Adw.ApplicationWindow):
         else:
             self.drain_current_suffix.set_label("—")
 
-        last_charged = self.conn.execute(
-            """SELECT timestamp FROM battery_log
-               WHERE (ac_online = 1 OR status = 'Charging')
-               ORDER BY id DESC LIMIT 1""").fetchone()
-
-        if last_charged:
-            # IS NOT 1 (not != 1): on machines with no detected AC adapter
-            # ac_online is NULL, and NULL != 1 evaluates to NULL — which would
-            # exclude every row and leave the session average stuck forever.
-            session_rows = self.conn.execute(
-                """SELECT timestamp, capacity_pct, energy_now_uwh FROM battery_log
-                   WHERE timestamp > ? AND ac_online IS NOT 1 AND status = 'Discharging'
-                   ORDER BY timestamp ASC""",
-                (last_charged["timestamp"],)).fetchall()
-
-            # The "session" is the current continuous awake-on-battery stretch.
-            # Session boundary = most recent gap > the interval-derived
-            # threshold (suspend) or the last charge event. Walk backward from
-            # the newest row; if we find a suspend gap, the session started at
-            # the row AFTER the gap.
-            if len(session_rows) >= 2:
-                session_start_idx = 0
-                for i in range(len(session_rows) - 1, 0, -1):
-                    t1 = _ts_local(session_rows[i - 1]["timestamp"])
-                    t2 = _ts_local(session_rows[i]["timestamp"])
-                    if (t2 - t1).total_seconds() > self._gap_threshold:
-                        session_start_idx = i
-                        break
-                session = session_rows[session_start_idx:]
-
-                elapsed = (_ts_local(session[-1]["timestamp"])
-                           - _ts_local(session[0]["timestamp"])).total_seconds()
-                self.drain_session_row.set_subtitle(
-                    _("{duration} on battery").format(
-                        duration=_format_duration(elapsed)))
-                drain = _session_drain(session[0], session[-1],
-                                       bat["energy_full_uwh"])
-                self.drain_session_suffix.set_label(
-                    f"{drain:.1f}%/hr" if drain is not None
-                    else _("Calculating..."))
-            else:
-                self.drain_session_suffix.set_label(_("Calculating..."))
-        else:
-            self.drain_session_suffix.set_label(_("No data"))
+        session = _session_samples(self.conn, _interval_lookup(self.conn))
+        if len(session) < 2:
+            self.drain_session_row.set_subtitle(
+                _("Current awake stretch on battery"))
+            self.drain_session_suffix.set_label(_("Calculating..."))
+            return
+        self.drain_session_row.set_subtitle(_("{duration} on battery").format(
+            duration=_format_duration(_seconds_between(session[0], session[-1]))))
+        drain = _session_drain(session[0], session[-1], bat["energy_full_uwh"])
+        self.drain_session_suffix.set_label(
+            f"{drain:.1f}%/hr" if drain is not None else _("Calculating..."))
 
 
 # ------------------------------------------------------------------

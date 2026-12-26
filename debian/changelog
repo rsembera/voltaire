@@ -1,21 +1,27 @@
 voltaire (1.2.0) UNRELEASED; urgency=medium
 
-  * Sleep report: each sleep that began and ended on battery is listed under
-    History with its length, the charge it used and its average draw, and the
-    latest one is shown on the Dashboard. Interruptions are labelled as sleep,
-    shutdown, unexpected end (crash or power loss) or Voltaire not running.
-    Gaps recorded before this version stay unlabelled.
+  * Sleep report: each sleep on battery is listed under History with its
+    length and, where it can be measured, the charge it used and its average
+    draw. The latest one is shown on the Dashboard. Other interruptions are
+    labelled as shutdown or logout, unexpected end (crash or power loss) or
+    Voltaire not running. Gaps recorded before this version stay unlabelled.
   * Czech translation, and support for translations generally, contributed by
     Miroslav Fotyi (Dejmon). Voltaire follows the system language.
   * Processes counts only time spent on battery by default. It is offered as
-    a guide to battery impact, but included work done while plugged in.
+    a guide to battery impact, but included work done while plugged in. The
+    list fills up as new data is recorded after upgrading.
   * Session Average is calculated from the battery's energy readings instead
-    of whole percentages, which made short sessions jump about.
+    of whole percentages, which made short sessions jump about, and no longer
+    waits for a first charge before it appears.
   * Time Remaining allows for power sensors that read slightly off the
     battery's own energy counter, using the laptop's last week of samples.
   * Upgrades: a future change of database version can no longer wipe the last
     30 days of history. Only pre-release databases with local-time stamps are
-    cleared, as was always intended.
+    cleared, as was always intended, and only once they are backed up.
+  * Reliability: the app and daemon starting together on a new database can't
+    clear it; a failure while logging processes no longer loses the battery
+    sample or holds up the database; an unreadable second battery is no
+    longer counted as a loss of charge.
   * Removed the pre-sleep "charger not charging" hook, which could only show
     its warning as the lid was closing. The daemon's own alert stays. If you
     installed the hook with install.sh, delete it with:

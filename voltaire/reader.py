@@ -134,6 +134,16 @@ def _sum_or_none(values):
     return sum(vals) if vals else None
 
 
+def _sum_if_complete(values):
+    """Sum, or None if any pack's reading is missing.
+
+    A total that silently leaves out a pack looks like a sudden loss of
+    charge.
+    """
+    vals = list(values)
+    return None if any(v is None for v in vals) else sum(vals)
+
+
 def _first_not_none(values):
     for v in values:
         if v is not None:
@@ -152,9 +162,9 @@ def read_battery():
 
     readings = [_read_one_battery(p) for p in bats]
 
-    energy_now = _sum_or_none(r["energy_now_uwh"] for r in readings)
-    energy_full = _sum_or_none(r["energy_full_uwh"] for r in readings)
-    energy_full_design = _sum_or_none(r["energy_full_design_uwh"] for r in readings)
+    energy_now = _sum_if_complete(r["energy_now_uwh"] for r in readings)
+    energy_full = _sum_if_complete(r["energy_full_uwh"] for r in readings)
+    energy_full_design = _sum_if_complete(r["energy_full_design_uwh"] for r in readings)
     power_now = _sum_or_none(r["power_now_uw"] for r in readings)
 
     # Capacity: trust the kernel's reading for a single battery; for multiple

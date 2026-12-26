@@ -40,6 +40,11 @@ _last_cpu_time = {}
 _CLK_TCK = os.sysconf("SC_CLK_TCK")
 _last_collect_ticks = None
 
+# Whether the previous cycle found the machine on battery (None: unknown).
+# The CPU time in a cycle covers the stretch since the previous one, so it
+# counts as battery use only if both ends were on battery.
+_last_on_battery = None
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [voltaire] %(message)s",
@@ -207,10 +212,9 @@ class NotificationState:
 
 def collect_once(conn, interval=60):
     """Perform a single data collection cycle."""
-    global _last_collect_ticks
-    bat = read_battery()
+    bat, clocks = read_steady()
     if bat["capacity_pct"] is not None:
-        cur = conn.execute(
+        sample_id = conn.execute(
             """INSERT INTO battery_log
                (capacity_pct, status, energy_now_uwh, energy_full_uwh,
                 energy_full_design_uwh, power_now_uw, voltage_now_uv,
@@ -231,12 +235,57 @@ def collect_once(conn, interval=60):
                 bat["charge_end_threshold"],
                 bat["ac_online"],
             ),
-        )
-        # Kept separate so that a fault here can't cost us the sample.
+        ).lastrowid
+        # Safe on disk before anything else is attempted: no fault below can
+        # cost us the sample.
+        conn.commit()
         try:
-            record_gap(conn, cur.lastrowid, interval)
+            record_gap(conn, sample_id, clocks, interval)
+            conn.commit()
         except Exception:
+            conn.rollback()
             log.exception("Error labelling the gap before this sample")
+
+    try:
+        log_processes(conn, bat)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        log.exception("Error logging processes")
+
+    # Keep the long-term capacity rollup current (idempotent upsert).
+    rollup_capacity(conn)
+    return bat
+
+
+def read_steady():
+    """Read the battery and the clocks as of the same moment.
+
+    If the machine went to sleep between the two, they describe different
+    moments, so read again.
+    """
+    for _attempt in range(3):
+        before = gaps.clocks()
+        bat = read_battery()
+        after = gaps.clocks()
+        if after[1] - before[1] < 1:
+            break
+    return bat, after
+
+
+def on_battery(bat):
+    """True or False, or None if there was no reading."""
+    if bat["capacity_pct"] is None or bat["status"] is None:
+        return None
+    return bat["status"] == "Discharging" and bat["ac_online"] != 1
+
+
+def log_processes(conn, bat):
+    """Log the busiest processes since the previous cycle."""
+    global _last_collect_ticks, _last_on_battery
+    ends = (_last_on_battery, on_battery(bat))
+    whole_interval = None if None in ends else int(all(ends))
+    _last_on_battery = ends[1]
 
     # Process data — cpu_time_ms from /proc/<pid>/stat is cumulative since
     # process start. Compute the per-interval *delta* for every process, THEN
@@ -281,9 +330,9 @@ def collect_once(conn, interval=60):
     deltas.sort(key=lambda d: d[2], reverse=True)
     for pid, name, delta in deltas[:TOP_N_PROCESSES]:
         conn.execute(
-            """INSERT INTO process_log (pid, name, cpu_time_ms)
-               VALUES (?, ?, ?)""",
-            (pid, name, delta),
+            """INSERT INTO process_log (pid, name, cpu_time_ms, on_battery)
+               VALUES (?, ?, ?, ?)""",
+            (pid, name, delta, whole_interval),
         )
 
     # Prune dead process keys from the tracker so it doesn't grow unbounded
@@ -291,16 +340,10 @@ def collect_once(conn, interval=60):
     for key in dead:
         del _last_cpu_time[key]
 
-    conn.commit()
-    # Keep the long-term capacity rollup current (idempotent upsert).
-    rollup_capacity(conn)
-    return bat
 
-
-def record_gap(conn, sample_id, interval):
+def record_gap(conn, sample_id, clocks, interval):
     """Label the stretch before a new sample, then note where we are now."""
-    boot, offset = gaps.boot_id(), gaps.suspend_offset()
-    clock = gaps.boot_clock()
+    boot, (clock, offset) = gaps.boot_id(), clocks
     new = conn.execute(
         "SELECT * FROM battery_log WHERE id = ?", (sample_id,)).fetchone()
     prev = conn.execute(
@@ -310,7 +353,7 @@ def record_gap(conn, sample_id, interval):
 
     # The saved state must describe the previous sample. It won't after a
     # spell on 1.1.5, which records samples but knows nothing of this table.
-    if state and prev and state["sample_time"] == prev["timestamp"]:
+    if state and prev and state["sample_id"] == prev["id"]:
         if boot == state["boot_id"]:
             # The wall clock may have been corrected in between (time sync
             # often follows a wake); this one can't be.
@@ -320,47 +363,57 @@ def record_gap(conn, sample_id, interval):
             gap_seconds = max(0.0, (
                 datetime.fromisoformat(new["timestamp"])
                 - datetime.fromisoformat(prev["timestamp"])).total_seconds())
-        threshold = gaps.gap_threshold_for(
-            max(interval, state["interval_seconds"]))
+        # Judged by the interval that sample was taken at, which is when the
+        # next one was due.
         found = gaps.classify(
             state["boot_id"], state["suspend_offset"], state["clean_stop"],
-            boot, offset, gap_seconds, threshold)
+            boot, offset, gap_seconds,
+            gaps.gap_threshold_for(state["interval_seconds"]))
         if found:
             kind, slept = found
             conn.execute(
                 """INSERT INTO gap_log
-                       (start_time, end_time, kind, gap_seconds, slept_seconds,
+                       (start_time, end_time, end_sample_id, kind,
+                        gap_seconds, slept_seconds,
                         capacity_start, capacity_end,
                         energy_start_uwh, energy_end_uwh,
+                        energy_full_start_uwh, energy_full_end_uwh,
                         status_start, status_end, ac_start, ac_end)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (prev["timestamp"], new["timestamp"], kind, gap_seconds, slept,
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (prev["timestamp"], new["timestamp"], sample_id, kind,
+                 gap_seconds, slept,
                  prev["capacity_pct"], new["capacity_pct"],
                  prev["energy_now_uwh"], new["energy_now_uwh"],
+                 prev["energy_full_uwh"], new["energy_full_uwh"],
                  prev["status"], new["status"],
                  prev["ac_online"], new["ac_online"]))
 
     conn.execute(
         """INSERT OR REPLACE INTO daemon_state
-               (id, sample_time, boot_id, boot_clock, suspend_offset,
+               (id, sample_id, boot_id, boot_clock, suspend_offset,
                 interval_seconds, clean_stop)
            VALUES (1, ?, ?, ?, ?, ?, 0)""",
-        (new["timestamp"], boot, clock, offset, interval))
+        (sample_id, boot, clock, offset, interval))
 
 
 def record_clean_stop(conn, interval):
-    """Note an orderly stop, so the next boot can tell shutdown from crash."""
+    """Note an orderly stop, so the next boot can tell it from a crash."""
     try:
         state = conn.execute("SELECT * FROM daemon_state").fetchone()
         # Woken and shut down again before the next sample was due: take it
         # now, or the sleep would be filed as part of the shutdown.
         if (state and state["boot_id"] == gaps.boot_id()
-                and gaps.suspend_offset() - state["suspend_offset"]
+                and gaps.clocks()[1] - state["suspend_offset"]
                 >= gaps.MIN_SLEEP_SECONDS):
             collect_once(conn, interval)
+    except Exception:
+        conn.rollback()
+        log.exception("Error taking a final sample")
+    try:
         conn.execute("UPDATE daemon_state SET clean_stop = 1")
         conn.commit()
     except Exception:
+        conn.rollback()
         log.exception("Error recording the stop")
 
 
@@ -400,6 +453,7 @@ def rollup_capacity(conn):
         )
         conn.commit()
     except Exception:
+        conn.rollback()
         log.exception("Error rolling up daily capacity")
 
 
@@ -416,6 +470,7 @@ def record_interval(conn, interval):
                 " VALUES (?)", (interval,))
             conn.commit()
     except Exception:
+        conn.rollback()
         log.exception("Error recording sampling interval")
 
 
@@ -433,6 +488,7 @@ def prune_old_data(conn):
         conn.commit()
         log.info("Pruned entries older than 30 days")
     except Exception:
+        conn.rollback()
         log.exception("Error pruning old data")
 
 
@@ -503,6 +559,8 @@ def main():
             if bat["capacity_pct"] is not None and notif_on:
                 notif_state.check(bat)
         except Exception:
+            # Never sleep through the interval holding the write lock.
+            conn.rollback()
             log.exception("Error during collection")
 
         if time.monotonic() - last_prune >= PRUNE_INTERVAL_SECONDS:
