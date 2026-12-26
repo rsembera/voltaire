@@ -116,6 +116,33 @@ def _process_totals(conn, window, battery_only):
         (window,)).fetchall()
 
 
+def _power_correction(rows):
+    """How much faster the battery really empties than its power sensor says.
+
+    Some sensors read a few percent off the battery's own energy counter, and
+    the time estimate divides one by the other. Compares the two over the
+    given samples; 1.0 (no correction) until 5 Wh of use has been seen.
+    """
+    counted = sensed = 0.0
+    prev = None
+    for row in rows:
+        usable = (row["status"] == "Discharging" and row["power_now_uw"]
+                  and row["energy_now_uwh"] is not None)
+        if usable and prev is not None:
+            hours = (datetime.fromisoformat(row["timestamp"])
+                     - datetime.fromisoformat(prev["timestamp"])
+                     ).total_seconds() / 3600
+            if 0 < hours <= 330 / 3600:
+                counted += prev["energy_now_uwh"] - row["energy_now_uwh"]
+                sensed += (prev["power_now_uw"] + row["power_now_uw"]) / 2 * hours
+        prev = row if usable else None
+    if counted < 5_000_000 or sensed <= 0:
+        return 1.0
+    # Anything further out than this is bad data, not a miscalibrated sensor.
+    ratio = counted / sensed
+    return ratio if 0.8 <= ratio <= 1.25 else 1.0
+
+
 def _session_drain(first, last, energy_full_uwh):
     """Average drain in %/hour between two samples, or None if too early.
 
@@ -445,6 +472,9 @@ class VoltaireWindow(Adw.ApplicationWindow):
         # _update_dashboard). Reset whenever charge status changes.
         self._power_ema = None
         self._ema_status = None
+        self._power_factor = 1.0
+        self._refresh_power_factor()
+        GLib.timeout_add_seconds(3600, self._refresh_power_factor)
 
         self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.set_content(self.box)
@@ -503,6 +533,15 @@ class VoltaireWindow(Adw.ApplicationWindow):
     # ------------------------------------------------------------------
     # Preferences window
     # ------------------------------------------------------------------
+    def _refresh_power_factor(self):
+        """Recompute the sensor correction from the last week of samples."""
+        self._power_factor = _power_correction(self.conn.execute(
+            """SELECT timestamp, status, power_now_uw, energy_now_uwh
+               FROM battery_log
+               WHERE timestamp > strftime('%Y-%m-%dT%H:%M:%S', 'now', '-7 days')
+               ORDER BY timestamp ASC"""))
+        return True
+
     def _refresh_gap_threshold(self):
         """Derive the suspend-gap threshold from the daemon sampling interval.
 
@@ -1588,7 +1627,8 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
         if self._power_ema and bat["energy_now_uwh"]:
             if status == "Discharging":
-                hours = bat["energy_now_uwh"] / self._power_ema
+                hours = (bat["energy_now_uwh"]
+                         / (self._power_ema * self._power_factor))
                 self.time_suffix_label.set_label(f"{int(hours)}h {int((hours%1)*60)}m")
                 self.time_row.set_title(_("Time Remaining"))
             elif status == "Charging" and bat["energy_full_uwh"]:

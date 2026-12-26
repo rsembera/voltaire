@@ -21,7 +21,7 @@ import voltaire.daemon as daemon
 import voltaire.database as database
 from voltaire import gaps, i18n
 from voltaire.app import (_describe_gap, _infer_gap_charging, _parse_rows,
-                          _process_totals, _session_drain)
+                          _power_correction, _process_totals, _session_drain)
 from voltaire.database import init_db
 
 HOUR = 3600
@@ -380,6 +380,26 @@ class SessionAverage(unittest.TestCase):
         self.assertIsNone(_session_drain(
             self.at("2026-01-01T10:00:00", 70, 35_000_000),
             self.at("2026-01-01T10:02:00", 70, 34_900_000), 50_000_000))
+
+
+class PowerCorrection(unittest.TestCase):
+    def samples(self, minutes, real_w, sensor_w, status="Discharging"):
+        return [{"timestamp": f"2026-01-01T{10 + m // 60:02d}:{m % 60:02d}:00",
+                 "status": status, "power_now_uw": sensor_w * 1_000_000,
+                 "energy_now_uwh": 40_000_000 - real_w * 1_000_000 * m / 60}
+                for m in range(minutes)]
+
+    def test_low_reading_sensor_is_corrected(self):
+        self.assertAlmostEqual(
+            _power_correction(self.samples(120, 6.3, 6.0)), 1.05)
+
+    def test_no_correction_without_enough_evidence(self):
+        self.assertEqual(_power_correction(self.samples(20, 6.3, 6.0)), 1.0)
+        self.assertEqual(_power_correction(
+            self.samples(120, 6.3, 6.0, status="Charging")), 1.0)
+
+    def test_implausible_data_is_ignored(self):
+        self.assertEqual(_power_correction(self.samples(120, 12.0, 4.0)), 1.0)
 
 
 class BatteryOnlyProcesses(unittest.TestCase):

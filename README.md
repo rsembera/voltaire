@@ -53,7 +53,7 @@ Voltaire is a battery hub with four views:
 ### Dashboard
 - Current battery percentage and charging status
 - Power draw in watts
-- Estimated time remaining (discharge) or time to full (charging) — smoothed with a moving average so the figure doesn't bounce with momentary load; time to full targets the configured charge end threshold, not 100%
+- Estimated time remaining (discharge) or time to full (charging) — smoothed with a moving average so the figure doesn't bounce with momentary load, and corrected if the power sensor disagrees with the battery's energy counter; time to full targets the configured charge end threshold, not 100%
 - Charge threshold display
 - Session Average drain rate, calculated from the battery's energy readings, with session duration shown in subtitle
 - Last Sleep on Battery: how long, charge lost and average draw

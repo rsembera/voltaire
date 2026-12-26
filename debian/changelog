@@ -11,6 +11,8 @@ voltaire (1.2.0) UNRELEASED; urgency=medium
     a guide to battery impact, but included work done while plugged in.
   * Session Average is calculated from the battery's energy readings instead
     of whole percentages, which made short sessions jump about.
+  * Time Remaining allows for power sensors that read slightly off the
+    battery's own energy counter, using the laptop's last week of samples.
   * Upgrades: a future change of database version can no longer wipe the last
     30 days of history. Only pre-release databases with local-time stamps are
     cleared, as was always intended.
