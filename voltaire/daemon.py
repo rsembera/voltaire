@@ -11,7 +11,9 @@ import subprocess
 import sys
 import time
 import logging
+from datetime import datetime
 
+from voltaire import gaps
 from voltaire.config import load as load_config, write_default
 from voltaire.database import get_connection, init_db
 from voltaire.reader import read_battery, read_processes
@@ -203,12 +205,12 @@ class NotificationState:
             self._stuck_notified = False
 
 
-def collect_once(conn):
+def collect_once(conn, interval=60):
     """Perform a single data collection cycle."""
     global _last_collect_ticks
     bat = read_battery()
     if bat["capacity_pct"] is not None:
-        conn.execute(
+        cur = conn.execute(
             """INSERT INTO battery_log
                (capacity_pct, status, energy_now_uwh, energy_full_uwh,
                 energy_full_design_uwh, power_now_uw, voltage_now_uv,
@@ -230,6 +232,11 @@ def collect_once(conn):
                 bat["ac_online"],
             ),
         )
+        # Kept separate so that a fault here can't cost us the sample.
+        try:
+            record_gap(conn, cur.lastrowid, interval)
+        except Exception:
+            log.exception("Error labelling the gap before this sample")
 
     # Process data — cpu_time_ms from /proc/<pid>/stat is cumulative since
     # process start. Compute the per-interval *delta* for every process, THEN
@@ -288,6 +295,65 @@ def collect_once(conn):
     # Keep the long-term capacity rollup current (idempotent upsert).
     rollup_capacity(conn)
     return bat
+
+
+def record_gap(conn, sample_id, interval):
+    """Label the stretch before a new sample, then note where we are now."""
+    boot, offset = gaps.boot_id(), gaps.suspend_offset()
+    new = conn.execute(
+        "SELECT * FROM battery_log WHERE id = ?", (sample_id,)).fetchone()
+    prev = conn.execute(
+        "SELECT * FROM battery_log WHERE id < ? ORDER BY id DESC LIMIT 1",
+        (sample_id,)).fetchone()
+    state = conn.execute("SELECT * FROM daemon_state").fetchone()
+
+    # The saved state must describe the previous sample. It won't after a
+    # spell on 1.1.5, which records samples but knows nothing of this table.
+    if state and prev and state["sample_time"] == prev["timestamp"]:
+        gap_seconds = (datetime.fromisoformat(new["timestamp"])
+                       - datetime.fromisoformat(prev["timestamp"])).total_seconds()
+        threshold = gaps.gap_threshold_for(
+            max(interval, state["interval_seconds"]))
+        found = gaps.classify(
+            state["boot_id"], state["suspend_offset"], state["clean_stop"],
+            boot, offset, gap_seconds, threshold)
+        if found:
+            kind, slept = found
+            conn.execute(
+                """INSERT INTO gap_log
+                       (start_time, end_time, kind, gap_seconds, slept_seconds,
+                        capacity_start, capacity_end,
+                        energy_start_uwh, energy_end_uwh,
+                        status_start, status_end, ac_start, ac_end)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (prev["timestamp"], new["timestamp"], kind, gap_seconds, slept,
+                 prev["capacity_pct"], new["capacity_pct"],
+                 prev["energy_now_uwh"], new["energy_now_uwh"],
+                 prev["status"], new["status"],
+                 prev["ac_online"], new["ac_online"]))
+
+    conn.execute(
+        """INSERT OR REPLACE INTO daemon_state
+               (id, sample_time, boot_id, suspend_offset, interval_seconds,
+                clean_stop)
+           VALUES (1, ?, ?, ?, ?, 0)""",
+        (new["timestamp"], boot, offset, interval))
+
+
+def record_clean_stop(conn, interval):
+    """Note an orderly stop, so the next boot can tell shutdown from crash."""
+    try:
+        state = conn.execute("SELECT * FROM daemon_state").fetchone()
+        # Woken and shut down again before the next sample was due: take it
+        # now, or the sleep would be filed as part of the shutdown.
+        if (state and state["boot_id"] == gaps.boot_id()
+                and gaps.suspend_offset() - state["suspend_offset"]
+                >= gaps.MIN_SLEEP_SECONDS):
+            collect_once(conn, interval)
+        conn.execute("UPDATE daemon_state SET clean_stop = 1")
+        conn.commit()
+    except Exception:
+        log.exception("Error recording the stop")
 
 
 def rollup_capacity(conn):
@@ -424,7 +490,7 @@ def main():
 
     while running:
         try:
-            bat = collect_once(conn)
+            bat = collect_once(conn, interval)
             log.debug("Collected battery + process snapshot")
             if bat["capacity_pct"] is not None and notif_on:
                 notif_state.check(bat)
@@ -438,6 +504,7 @@ def main():
         if running:
             select.select([wake_r], [], [], interval)
 
+    record_clean_stop(conn, interval)
     conn.close()
     log.info("Voltaire daemon stopped")
 

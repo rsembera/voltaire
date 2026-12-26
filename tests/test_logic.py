@@ -2,7 +2,8 @@
 
 Covers the parts that decide things on the user's behalf and are easy to
 get subtly wrong: gap AC-state inference, gap detection, notification
-state, and the daily capacity rollup. No display or battery is needed.
+state, the daily capacity rollup, gap labels, sleep cost, the battery-only
+process filter and database upgrades. No display or battery is needed.
 
 Run from the repository root:
 
@@ -10,12 +11,17 @@ Run from the repository root:
 """
 
 import logging
+import os
 import sqlite3
 import time
 import unittest
+from unittest import mock
 
 import voltaire.daemon as daemon
-from voltaire.app import _infer_gap_charging, _parse_rows
+import voltaire.database as database
+from voltaire import gaps, i18n
+from voltaire.app import (_describe_gap, _infer_gap_charging, _parse_rows,
+                          _process_totals, _session_drain)
 from voltaire.database import init_db
 
 HOUR = 3600
@@ -210,6 +216,216 @@ class CapacityRollup(unittest.TestCase):
                VALUES (79, 'Discharging', 53000000)""")
         daemon.rollup_capacity(self.conn)
         self.assertEqual([n for _, n in self.summary().values()], [2])
+
+
+def memory_db():
+    conn = sqlite3.connect(":memory:")
+    unittest.addModuleCleanup(conn.close)
+    conn.row_factory = sqlite3.Row
+    init_db(conn)
+    return conn
+
+
+class GapLabels(unittest.TestCase):
+    """Drives the daemon's own bookkeeping with a pretend clock and boot."""
+
+    def setUp(self):
+        self.conn = memory_db()
+        self.boot, self.offset = "boot-a", 100.0
+        for name, value in (("boot_id", lambda: self.boot),
+                            ("suspend_offset", lambda: self.offset)):
+            patch = mock.patch.object(gaps, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def sample(self, ts, pct=70, energy=37_000_000, status="Discharging", ac=0,
+               interval=60):
+        cur = self.conn.execute(
+            """INSERT INTO battery_log (timestamp, capacity_pct, status,
+                                        energy_now_uwh, ac_online)
+               VALUES (?, ?, ?, ?, ?)""", (ts, pct, status, energy, ac))
+        daemon.record_gap(self.conn, cur.lastrowid, interval)
+
+    def stop(self):
+        self.conn.execute("UPDATE daemon_state SET clean_stop = 1")
+
+    def kinds(self):
+        return [r["kind"] for r in self.conn.execute(
+            "SELECT kind FROM gap_log ORDER BY id")]
+
+    def test_steady_sampling_is_not_labelled(self):
+        self.sample("2026-01-01T10:00:00")
+        self.sample("2026-01-01T10:01:00")
+        self.assertEqual(self.kinds(), [])
+
+    def test_sleep_records_time_asleep(self):
+        self.sample("2026-01-01T10:00:00")
+        self.offset += 7100
+        self.sample("2026-01-01T12:00:00", pct=62, energy=32_800_000)
+        gap = self.conn.execute("SELECT * FROM gap_log").fetchone()
+        self.assertEqual((gap["kind"], gap["slept_seconds"]), ("sleep", 7100))
+        self.assertEqual((gap["capacity_start"], gap["capacity_end"]), (70, 62))
+
+    def test_shutdown_and_crash_are_told_apart(self):
+        self.sample("2026-01-01T10:00:00")
+        self.stop()
+        self.boot, self.offset = "boot-b", 0.0
+        self.sample("2026-01-01T12:00:00")
+        self.boot = "boot-c"
+        self.sample("2026-01-01T14:00:00")
+        self.assertEqual(self.kinds(), ["shutdown", "unexpected"])
+
+    def test_daemon_not_running(self):
+        self.sample("2026-01-01T10:00:00")
+        self.stop()
+        self.sample("2026-01-01T11:00:00")
+        self.assertEqual(self.kinds(), ["stopped"])
+
+    def test_quick_restart_with_a_shorter_interval_is_not_a_gap(self):
+        self.sample("2026-01-01T10:00:00", interval=300)
+        self.stop()
+        self.sample("2026-01-01T10:04:50", interval=60)
+        self.assertEqual(self.kinds(), [])
+
+    def test_state_left_behind_by_an_older_version_is_ignored(self):
+        self.sample("2026-01-01T10:00:00")
+        self.conn.execute(
+            """INSERT INTO battery_log (timestamp, capacity_pct, status)
+               VALUES ('2026-01-02T10:00:00', 70, 'Discharging')""")
+        self.boot = "boot-b"
+        self.sample("2026-01-03T10:00:00")
+        self.assertEqual(self.kinds(), [])
+
+    def test_sleep_just_before_shutdown_is_still_recorded(self):
+        self.sample("2026-01-01T10:00:00")
+        self.offset += 3600
+        reading = {k: None for k in daemon.read_battery()}
+        reading.update(capacity_pct=65, status="Discharging", ac_online=0)
+        with mock.patch.object(daemon, "read_battery", lambda: reading):
+            daemon.record_clean_stop(self.conn, 60)
+        self.assertEqual(self.kinds(), ["sleep"])
+        self.assertEqual(self.conn.execute(
+            "SELECT clean_stop FROM daemon_state").fetchone()[0], 1)
+
+
+def sleep_gap(slept=7200, total=None, start=70, end=62, e0=37_000_000,
+              e1=32_800_000, **kw):
+    gap = {"kind": "sleep", "slept_seconds": slept,
+           "gap_seconds": slept + 60 if total is None else total,
+           "capacity_start": start, "capacity_end": end,
+           "energy_start_uwh": e0, "energy_end_uwh": e1,
+           "status_start": "Discharging", "status_end": "Discharging",
+           "ac_start": 0, "ac_end": 0}
+    gap.update(kw)
+    return gap
+
+
+class SleepCost(unittest.TestCase):
+    def test_cost_of_a_sleep_on_battery(self):
+        cost = gaps.sleep_cost(sleep_gap())
+        self.assertEqual(cost["pct"], 8)
+        self.assertAlmostEqual(cost["watts"], 2.08, places=2)
+
+    def test_no_wattage_for_a_short_sleep(self):
+        cost = gaps.sleep_cost(sleep_gap(slept=1700, end=69, e1=36_000_000))
+        self.assertEqual((cost["pct"], cost["watts"]), (1, None))
+
+    def test_nothing_claimed_when_a_charger_was_involved(self):
+        for change in ({"ac_start": 1}, {"ac_end": 1},
+                       {"status_start": "Not charging"},
+                       {"status_end": "Charging"},
+                       {"energy_end_uwh": 40_000_000},
+                       {"energy_end_uwh": None}):
+            self.assertIsNone(gaps.sleep_cost(sleep_gap(**change)), change)
+
+    def test_long_awake_stretch_is_not_blamed_on_the_sleep(self):
+        self.assertIsNone(gaps.sleep_cost(sleep_gap(total=7200 + 1800)))
+
+    def test_only_sleep_has_a_cost(self):
+        self.assertIsNone(gaps.sleep_cost(sleep_gap(kind="shutdown")))
+        self.assertIsNotNone(_describe_gap(sleep_gap(kind="shutdown")))
+
+
+class SessionAverage(unittest.TestCase):
+    def at(self, ts, pct, energy):
+        return {"timestamp": ts, "capacity_pct": pct, "energy_now_uwh": energy}
+
+    def test_uses_energy_not_whole_percentages(self):
+        # Ten minutes at 6 W: 1.0 Wh of 50, though the percentage fell by 3.
+        rate = _session_drain(self.at("2026-01-01T10:00:00", 70, 35_000_000),
+                              self.at("2026-01-01T10:10:00", 67, 34_000_000),
+                              50_000_000)
+        self.assertAlmostEqual(rate, 12.0)
+
+    def test_falls_back_to_percentages(self):
+        rate = _session_drain(self.at("2026-01-01T10:00:00", 70, None),
+                              self.at("2026-01-01T11:00:00", 60, None), None)
+        self.assertAlmostEqual(rate, 10.0)
+
+    def test_too_early_to_say(self):
+        self.assertIsNone(_session_drain(
+            self.at("2026-01-01T10:00:00", 70, 35_000_000),
+            self.at("2026-01-01T10:02:00", 70, 34_900_000), 50_000_000))
+
+
+class BatteryOnlyProcesses(unittest.TestCase):
+    def test_filter_drops_time_on_ac(self):
+        conn = memory_db()
+        for ago, status, ac, ms in (("-30 minutes", "Discharging", 0, 100),
+                                    ("-20 minutes", "Not charging", 1, 900),
+                                    ("-10 minutes", "Discharging", 1, 5000)):
+            conn.execute(
+                """INSERT INTO battery_log (timestamp, capacity_pct, status, ac_online)
+                   VALUES (strftime('%Y-%m-%dT%H:%M:%S','now',?), 70, ?, ?)""",
+                (ago, status, ac))
+            conn.execute(
+                """INSERT INTO process_log (timestamp, pid, name, cpu_time_ms)
+                   VALUES (strftime('%Y-%m-%dT%H:%M:%S','now',?), 1, 'app', ?)""",
+                (ago, ms))
+        total = lambda only: [r["total_cpu"] for r in
+                              _process_totals(conn, "-1 hour", only)]
+        self.assertEqual(total(True), [100])
+        self.assertEqual(total(False), [6000])
+
+
+class DatabaseUpgrades(unittest.TestCase):
+    def filled(self, version):
+        conn = memory_db()
+        conn.execute("""INSERT INTO battery_log (capacity_pct, status)
+                        VALUES (70, 'Discharging')""")
+        conn.execute("""INSERT INTO process_log (pid, name, cpu_time_ms)
+                        VALUES (1, 'app', 5)""")
+        conn.execute(f"PRAGMA user_version = {version}")
+        conn.commit()
+        return conn
+
+    def count(self, conn):
+        return tuple(conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                     for t in ("battery_log", "process_log"))
+
+    def test_a_future_version_bump_keeps_every_row(self):
+        conn = self.filled(2)
+        with mock.patch.object(database, "SCHEMA_VERSION", 3):
+            init_db(conn)
+        self.assertEqual(self.count(conn), (1, 1))
+
+    def test_local_time_databases_are_still_wiped(self):
+        conn = self.filled(0)
+        init_db(conn)
+        self.assertEqual(self.count(conn), (0, 0))
+
+
+class Languages(unittest.TestCase):
+    def prefs(self, **env):
+        with mock.patch.dict(os.environ, env, clear=True):
+            return i18n._language_preferences()
+
+    def test_czech(self):
+        self.assertEqual(self.prefs(LANG="cs_CZ.UTF-8"), ["cs_CZ", "cs"])
+
+    def test_english_first_means_english(self):
+        self.assertEqual(self.prefs(LANGUAGE="en_CA:en:cs"), [])
+        self.assertEqual(self.prefs(LANG="C.UTF-8"), [])
 
 
 if __name__ == "__main__":

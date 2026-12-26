@@ -16,6 +16,11 @@ log = logging.getLogger(__name__)
 # from v1 wipes the tables instead of migrating (pre-release test data only).
 SCHEMA_VERSION = 2
 
+# Databases older than this hold the local-time rows described above. They
+# are the only ones an upgrade may wipe: raising SCHEMA_VERSION for any other
+# reason must leave the history alone.
+FIRST_UTC_VERSION = 2
+
 
 def get_db_path():
     """Return path to Voltaire's SQLite database, following XDG conventions."""
@@ -79,10 +84,11 @@ def init_db(conn):
             # Existing install being upgraded — not a fresh DB (which also
             # reports user_version=0 but has no tables to lose).
             _backup_before_upgrade(conn, version)
-        conn.executescript("""
-            DROP TABLE IF EXISTS battery_log;
-            DROP TABLE IF EXISTS process_log;
-        """)
+        if version < FIRST_UTC_VERSION:
+            conn.executescript("""
+                DROP TABLE IF EXISTS battery_log;
+                DROP TABLE IF EXISTS process_log;
+            """)
 
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS battery_log (
@@ -131,6 +137,40 @@ def init_db(conn):
                 DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
             interval_seconds INTEGER NOT NULL
         );
+
+        -- What each interruption in the samples was (see gaps.py). Starts with
+        -- 1.2.0: earlier gaps can't be labelled after the fact. A few rows a
+        -- day, never pruned. Additive, so no schema-version bump.
+        CREATE TABLE IF NOT EXISTS gap_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            start_time TEXT NOT NULL,
+            end_time TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            gap_seconds REAL NOT NULL,
+            slept_seconds REAL,
+            capacity_start INTEGER,
+            capacity_end INTEGER,
+            energy_start_uwh INTEGER,
+            energy_end_uwh INTEGER,
+            status_start TEXT,
+            status_end TEXT,
+            ac_start INTEGER,
+            ac_end INTEGER
+        );
+
+        -- The daemon's circumstances at its latest sample: one row,
+        -- overwritten each cycle, compared with the next sample's.
+        CREATE TABLE IF NOT EXISTS daemon_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            sample_time TEXT NOT NULL,
+            boot_id TEXT NOT NULL,
+            suspend_offset REAL NOT NULL,
+            interval_seconds INTEGER NOT NULL,
+            clean_stop INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_gap_log_end
+            ON gap_log(end_time);
 
         CREATE INDEX IF NOT EXISTS idx_battery_log_timestamp
             ON battery_log(timestamp);

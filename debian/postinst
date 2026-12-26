@@ -11,10 +11,6 @@ case "$1" in
         if command -v gtk-update-icon-cache > /dev/null 2>&1; then
             gtk-update-icon-cache -q /usr/share/icons/hicolor || true
         fi
-        # Ensure the pre-sleep hook is executable (systemd-sleep requires this)
-        if [ -f /usr/lib/systemd/system-sleep/voltaire-charge-check ]; then
-            chmod 755 /usr/lib/systemd/system-sleep/voltaire-charge-check
-        fi
         ;;
 esac
 

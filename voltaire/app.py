@@ -12,6 +12,7 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Gtk, Adw, GLib
 from voltaire.config import load as load_config, get_config_path
+from voltaire.gaps import gap_threshold_for, sleep_cost
 from voltaire.i18n import N_, _, ngettext
 from voltaire.reader import read_battery, battery_present
 from voltaire.database import get_connection, init_db
@@ -59,13 +60,79 @@ def _cfg_get(cfg, getter_name, section, key, fallback):
         return fallback
 
 
-def _gap_threshold_for(interval):
-    """Seconds between samples beyond which a stretch counts as a gap.
+def _format_duration(seconds):
+    """'57 min' below an hour, '2h 14m' from there on."""
+    minutes = int(seconds // 60)
+    if minutes < 60:
+        return f"{minutes} min"
+    return f"{minutes // 60}h {minutes % 60:02d}m"
 
-    2.5x the sampling interval tolerates one missed sample plus scheduling
-    jitter without flagging a gap, with a 150s floor for short intervals.
+
+def _describe_gap(gap):
+    """(title, value) for a gap_log row, or None if there's nothing to say.
+
+    Sleeps whose cost can't honestly be stated (charger connected, no charge
+    lost) are left out.
     """
-    return max(150.0, interval * 2.5)
+    if gap["kind"] == "sleep":
+        cost = sleep_cost(gap)
+        if cost is None:
+            return None
+        value = f"−{cost['pct']}%" if cost["pct"] else _("under 1%")
+        if cost["watts"] is not None:
+            value += f" · {cost['watts']:.1f} W"
+        return (_("Slept {duration}").format(
+            duration=_format_duration(gap["slept_seconds"])), value)
+    duration = _format_duration(gap["gap_seconds"])
+    if gap["kind"] == "shutdown":
+        return _("Shut down"), duration
+    if gap["kind"] == "unexpected":
+        return _("Ended unexpectedly"), duration
+    return _("Voltaire wasn't running"), duration
+
+
+def _process_totals(conn, window, battery_only):
+    """CPU time per process name over the window, busiest first.
+
+    battery_only keeps the intervals whose battery sample, written in the
+    same collection cycle, shows the machine running on battery.
+    """
+    battery_filter = """
+        AND EXISTS (SELECT 1 FROM battery_log b
+                    WHERE b.timestamp BETWEEN
+                          strftime('%Y-%m-%dT%H:%M:%S', p.timestamp, '-3 seconds')
+                          AND p.timestamp
+                      AND b.status = 'Discharging'
+                      AND b.ac_online IS NOT 1)""" if battery_only else ""
+    # Stored timestamps are UTC ISO-8601 with a 'T' separator; SQLite's
+    # default datetime() uses a space, which breaks string comparison for
+    # same-day rows ('T' sorts after space, so older rows slip through).
+    return conn.execute(
+        f"""SELECT p.name, SUM(p.cpu_time_ms) AS total_cpu
+            FROM process_log p
+            WHERE p.timestamp > strftime('%Y-%m-%dT%H:%M:%S', 'now', ?)
+            {battery_filter}
+            GROUP BY p.name ORDER BY total_cpu DESC LIMIT 15""",
+        (window,)).fetchall()
+
+
+def _session_drain(first, last, energy_full_uwh):
+    """Average drain in %/hour between two samples, or None if too early.
+
+    Uses the energy readings, which are far finer than whole percentages;
+    falls back to percentages on batteries that don't report energy.
+    """
+    hours = (_ts_local(last["timestamp"])
+             - _ts_local(first["timestamp"])).total_seconds() / 3600
+    if hours <= 0.05:
+        return None
+    if (first["energy_now_uwh"] is not None and last["energy_now_uwh"] is not None
+            and energy_full_uwh):
+        drop = ((first["energy_now_uwh"] - last["energy_now_uwh"])
+                / energy_full_uwh * 100)
+    else:
+        drop = first["capacity_pct"] - last["capacity_pct"]
+    return drop / hours if drop > 0 else None
 
 
 # Inferring AC state across a data gap (suspend, crash, daemon stopped).
@@ -139,7 +206,7 @@ def _parse_rows(rows, gap_threshold=150.0, interval_history=()):
         i = bisect.bisect_right(hist_ts, ts) - 1
         if i < 0:
             return gap_threshold
-        return _gap_threshold_for(interval_history[i][1])
+        return gap_threshold_for(interval_history[i][1])
 
     data = []
     prev_ts = None
@@ -365,7 +432,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.set_title(_("Voltaire"))
-        self.set_default_size(580, 640)
+        self.set_default_size(580, 720)
 
         self.conn = get_connection()
         init_db(self.conn)
@@ -440,11 +507,11 @@ class VoltaireWindow(Adw.ApplicationWindow):
         """Derive the suspend-gap threshold from the daemon sampling interval.
 
         Recomputed whenever preferences are saved, since the interval is
-        user-configurable up to 300s. See _gap_threshold_for.
+        user-configurable up to 300s. See gaps.gap_threshold_for.
         """
         interval = _cfg_get(load_config(), "getint",
                             "daemon", "interval_seconds", 60)
-        self._gap_threshold = _gap_threshold_for(interval)
+        self._gap_threshold = gap_threshold_for(interval)
 
     def _open_preferences(self, _btn=None):
         """Open the Adw.PreferencesWindow."""
@@ -772,6 +839,14 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self.drain_session_row.add_suffix(self.drain_session_suffix)
         drain_group.add(self.drain_session_row)
 
+        # Hidden until there is a sleep on battery to report
+        self.last_sleep_row = Adw.ActionRow()
+        self.last_sleep_row.set_title(_("Last Sleep on Battery"))
+        self.last_sleep_suffix = Gtk.Label()
+        self.last_sleep_row.add_suffix(self.last_sleep_suffix)
+        self.last_sleep_row.set_visible(False)
+        drain_group.add(self.last_sleep_row)
+
     # ------------------------------------------------------------------
     # History — Cairo DrawingAreas, zero idle CPU
     # ------------------------------------------------------------------
@@ -864,6 +939,15 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self.power_area.set_vexpand(False)
         self.power_area.set_draw_func(self._draw_power_chart)
         chart_box.append(self.power_area)
+
+        self.gap_group = Adw.PreferencesGroup()
+        self.gap_group.set_title(_("Sleep and Shutdowns"))
+        self.gap_group.set_description(_(
+            "Sleep is listed only when it began and ended on battery"))
+        self.gap_group.set_margin_top(12)
+        self.gap_group.set_visible(False)
+        chart_box.append(self.gap_group)
+        self.gap_rows = []
 
     def _on_hist_window_toggled(self, btn, val):
         if not btn.get_active():
@@ -1012,8 +1096,33 @@ class VoltaireWindow(Adw.ApplicationWindow):
         else:
             self._hist_timestamp.set_label(_("No data"))
 
+        self._load_gaps(cutoff)
+
         self.level_area.queue_draw()
         self.power_area.queue_draw()
+
+    def _load_gaps(self, cutoff):
+        """List what the interruptions in the current window were."""
+        for old in self.gap_rows:
+            self.gap_group.remove(old)
+        self.gap_rows.clear()
+        for gap in self.conn.execute(
+                "SELECT * FROM gap_log WHERE end_time > ? ORDER BY end_time DESC",
+                (_utc_str(cutoff),)):
+            described = _describe_gap(gap)
+            if not described:
+                continue
+            title, value = described
+            start, end = _ts_local(gap["start_time"]), _ts_local(gap["end_time"])
+            end_day = "" if start.date() == end.date() else f"{end:%a} "
+            row = Adw.ActionRow()
+            row.set_title(title)
+            row.set_subtitle(f"{start:%a} {start.hour}:{start.minute:02d} – "
+                             f"{end_day}{end.hour}:{end.minute:02d}")
+            row.add_suffix(Gtk.Label(label=value))
+            self.gap_group.add(row)
+            self.gap_rows.append(row)
+        self.gap_group.set_visible(bool(self.gap_rows))
 
     def _is_dark(self):
         return Adw.StyleManager.get_default().get_dark()
@@ -1361,6 +1470,14 @@ class VoltaireWindow(Adw.ApplicationWindow):
         desc.add_css_class("dim-label"); desc.set_wrap(True)
         top_box.append(desc)
 
+        self.proc_battery_check = Gtk.CheckButton(
+            label=_("Only count time on battery"))
+        self.proc_battery_check.set_active(True)
+        self.proc_battery_check.set_halign(Gtk.Align.CENTER)
+        self.proc_battery_check.connect(
+            "toggled", lambda _btn: self._update_processes())
+        top_box.append(self.proc_battery_check)
+
         scroll = Gtk.ScrolledWindow()
         scroll.set_vexpand(True)
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -1400,23 +1517,17 @@ class VoltaireWindow(Adw.ApplicationWindow):
             self.proc_group.remove(row)
         self.proc_rows.clear()
 
-        interval = "-1 hour" if self.proc_time_window == "1h" else "-24 hours"
-        # Use strftime with the same format the daemon writes timestamps in.
-        # Stored timestamps are UTC ISO-8601 with a 'T' separator; SQLite's
-        # default datetime() uses a space, which breaks string comparison for
-        # same-day rows ('T' sorts after space, so older rows slip through).
-        rows = self.conn.execute(
-            """SELECT name, SUM(cpu_time_ms) as total_cpu
-               FROM process_log
-               WHERE timestamp > strftime('%Y-%m-%dT%H:%M:%S', 'now', ?)
-               GROUP BY name ORDER BY total_cpu DESC LIMIT 15""",
-            (interval,),
-        ).fetchall()
+        window = "-1 hour" if self.proc_time_window == "1h" else "-24 hours"
+        battery_only = self.proc_battery_check.get_active()
+        rows = _process_totals(self.conn, window, battery_only)
 
         if not rows:
             row = Adw.ActionRow()
-            row.set_title(_("No data yet"))
-            row.set_subtitle(_("Waiting for process snapshots to accumulate"))
+            if battery_only and _process_totals(self.conn, window, False):
+                row.set_title(_("No time on battery in this period"))
+            else:
+                row.set_title(_("No data yet"))
+                row.set_subtitle(_("Waiting for process snapshots to accumulate"))
             self.proc_group.add(row); self.proc_rows.append(row)
             return True
 
@@ -1520,7 +1631,25 @@ class VoltaireWindow(Adw.ApplicationWindow):
             self.voltage_suffix.set_label(f"{bat['voltage_now_uv']/1_000_000:.3f} V")
 
         self._update_drain_rates(bat, status)
+        self._update_last_sleep()
         return True
+
+    def _update_last_sleep(self):
+        """Show the most recent sleep whose cost can be stated."""
+        rows = self.conn.execute(
+            """SELECT * FROM gap_log WHERE kind = 'sleep'
+               ORDER BY end_time DESC LIMIT 50""")
+        for gap in rows:
+            described = _describe_gap(gap)
+            if described:
+                title, value = described
+                when = _ts_local(gap["end_time"])
+                self.last_sleep_row.set_subtitle(
+                    f"{title}, {when:%a} {when.hour}:{when.minute:02d}")
+                self.last_sleep_suffix.set_label(value)
+                self.last_sleep_row.set_visible(True)
+                return
+        self.last_sleep_row.set_visible(False)
 
     def _update_drain_rates(self, bat, status):
         if status != "Discharging":
@@ -1554,7 +1683,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
             # ac_online is NULL, and NULL != 1 evaluates to NULL — which would
             # exclude every row and leave the session average stuck forever.
             session_rows = self.conn.execute(
-                """SELECT timestamp, capacity_pct FROM battery_log
+                """SELECT timestamp, capacity_pct, energy_now_uwh FROM battery_log
                    WHERE timestamp > ? AND ac_online IS NOT 1 AND status = 'Discharging'
                    ORDER BY timestamp ASC""",
                 (last_charged["timestamp"],)).fetchall()
@@ -1574,23 +1703,16 @@ class VoltaireWindow(Adw.ApplicationWindow):
                         break
                 session = session_rows[session_start_idx:]
 
-                t_first = _ts_local(session[0]["timestamp"])
-                t_last  = _ts_local(session[-1]["timestamp"])
-                elapsed_hours = (t_last - t_first).total_seconds() / 3600
-                drain = session[0]["capacity_pct"] - session[-1]["capacity_pct"]
-                # Format the elapsed time for the subtitle: e.g. "57 min on battery"
-                # for short sessions, "2h 14m on battery" once past the hour mark.
-                if elapsed_hours < 1:
-                    elapsed_str = f"{int(elapsed_hours * 60)} min on battery"
-                else:
-                    h = int(elapsed_hours)
-                    m = int((elapsed_hours - h) * 60)
-                    elapsed_str = f"{h}h {m:02d}m on battery"
-                self.drain_session_row.set_subtitle(elapsed_str)
-                if elapsed_hours > 0.05 and drain > 0:
-                    self.drain_session_suffix.set_label(f"{drain/elapsed_hours:.1f}%/hr")
-                else:
-                    self.drain_session_suffix.set_label(_("Calculating..."))
+                elapsed = (_ts_local(session[-1]["timestamp"])
+                           - _ts_local(session[0]["timestamp"])).total_seconds()
+                self.drain_session_row.set_subtitle(
+                    _("{duration} on battery").format(
+                        duration=_format_duration(elapsed)))
+                drain = _session_drain(session[0], session[-1],
+                                       bat["energy_full_uwh"])
+                self.drain_session_suffix.set_label(
+                    f"{drain:.1f}%/hr" if drain is not None
+                    else _("Calculating..."))
             else:
                 self.drain_session_suffix.set_label(_("Calculating..."))
         else:

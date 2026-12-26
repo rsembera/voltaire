@@ -1,3 +1,28 @@
+voltaire (1.2.0) UNRELEASED; urgency=medium
+
+  * Sleep report: each sleep that began and ended on battery is listed under
+    History with its length, the charge it used and its average draw, and the
+    latest one is shown on the Dashboard. Interruptions are labelled as sleep,
+    shutdown, unexpected end (crash or power loss) or Voltaire not running.
+    Gaps recorded before this version stay unlabelled.
+  * Czech translation, and support for translations generally, contributed by
+    Miroslav Fotyi (Dejmon). Voltaire follows the system language.
+  * Processes counts only time spent on battery by default. It is offered as
+    a guide to battery impact, but included work done while plugged in.
+  * Session Average is calculated from the battery's energy readings instead
+    of whole percentages, which made short sessions jump about.
+  * Upgrades: a future change of database version can no longer wipe the last
+    30 days of history. Only pre-release databases with local-time stamps are
+    cleared, as was always intended.
+  * Removed the pre-sleep "charger not charging" hook, which could only show
+    its warning as the lid was closing. The daemon's own alert stays. If you
+    installed the hook with install.sh, delete it with:
+    sudo rm /usr/lib/systemd/system-sleep/voltaire-charge-check
+  * After upgrading, restart the daemon so that it starts labelling sleep:
+    systemctl --user restart voltaire-daemon.service
+
+ -- Richard Sembera <richard@lightinextension.ca>  Sat, 26 Dec 2026 11:00:00 -0500
+
 voltaire (1.1.5) stable; urgency=medium
 
   * Packaged launcher fixed: the .deb's desktop entry carried an

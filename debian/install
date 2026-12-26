@@ -4,4 +4,3 @@ bin/voltaire-daemon usr/bin/
 voltaire-daemon.service usr/lib/systemd/user/
 voltaire.desktop usr/share/applications/
 data/icons/hicolor usr/share/icons/
-debian/voltaire-charge-check usr/lib/systemd/system-sleep/
