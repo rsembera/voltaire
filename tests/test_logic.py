@@ -16,6 +16,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -361,6 +362,13 @@ class GapLabels(unittest.TestCase):
                 mock.patch.object(daemon, "read_battery", lambda: next(reads)):
             self.assertEqual(daemon.read_steady()[0], {"n": 2})
 
+    def test_unusable_clocks_leave_the_reading(self):
+        offsets = iter(range(0, 36000, 3600))
+        for clocks in (lambda: (0, next(offsets)), mock.Mock(side_effect=OSError)):
+            with mock.patch.object(gaps, "clocks", clocks), \
+                    mock.patch.object(daemon, "read_battery", lambda: {"n": 1}):
+                self.assertEqual(daemon.read_steady(), ({"n": 1}, None))
+
 
 def sleep_gap(slept=7200, total=None, start=70, end=62, e0=37_000_000,
               e1=32_800_000, **kw):
@@ -404,6 +412,16 @@ class SleepCost(unittest.TestCase):
         for change in ({"energy_full_end_uwh": 26_000_000},
                        {"energy_full_end_uwh": None}):
             self.assertIsNone(gaps.sleep_cost(sleep_gap(**change)), change)
+
+    def test_energy_must_agree_with_the_percentage(self):
+        # Converted from charge with a sagging voltage: nothing was used.
+        self.assertIsNone(gaps.sleep_cost(sleep_gap(
+            start=80, end=80, e0=48_000_000, e1=46_000_000,
+            energy_full_start_uwh=60_000_000, energy_full_end_uwh=57_500_000)))
+
+    def test_longest_interval_does_not_rule_out_a_long_sleep(self):
+        self.assertIsNotNone(gaps.sleep_cost(sleep_gap(
+            slept=28800, total=28800 + 303, end=30, e1=16_000_000)))
 
     def test_contradictory_readings_make_no_claim(self):
         self.assertIsNone(_describe_gap(sleep_gap(end=71)))
@@ -478,10 +496,22 @@ class SessionStart(unittest.TestCase):
         self.assertEqual(self.session(interval=300), ["00", "05", "10"])
         self.assertEqual(self.session(interval=60), ["10"])
 
+    def test_clock_set_back_starts_again(self):
+        self.add(4, 5, 0, 1)
+        self.assertEqual(self.session(), ["00", "01"])
+
+    def test_removed_battery_starts_again(self):
+        self.add(0, 1, 2, 3)
+        self.conn.execute("""UPDATE battery_log SET energy_now_uwh = 42000000,
+                             energy_full_uwh = 60000000 WHERE id <= 2""")
+        self.conn.execute("""UPDATE battery_log SET energy_now_uwh = 20500000,
+                             energy_full_uwh = 30000000 WHERE id > 2""")
+        self.assertEqual(self.session(), ["02", "03"])
+
 
 class PowerCorrection(unittest.TestCase):
     def samples(self, minutes, real_w, sensor_w, status="Discharging", ac=0):
-        return [{"id": m, "ac_online": ac,
+        return [{"id": m, "ac_online": ac, "energy_full_uwh": 53_000_000,
                  "timestamp": f"2026-01-01T{10 + m // 60:02d}:{m % 60:02d}:00",
                  "status": status, "power_now_uw": sensor_w * 1_000_000,
                  "energy_now_uwh": 40_000_000 - real_w * 1_000_000 * m / 60}
@@ -502,11 +532,19 @@ class PowerCorrection(unittest.TestCase):
     def test_implausible_data_is_ignored(self):
         self.assertEqual(self.factor(self.samples(120, 12.0, 4.0)), 1.0)
 
+    def test_removed_battery_does_not_look_like_a_bad_sensor(self):
+        rows = self.samples(120, 6.0, 6.0)
+        for row in rows[60:]:
+            row["energy_now_uwh"] -= 1_000_000
+            row["energy_full_uwh"] = 43_000_000
+        self.assertAlmostEqual(self.factor(rows), 1.0)
+
     def test_short_sleeps_do_not_look_like_a_bad_sensor(self):
         # An accurate 6 W sensor, with a minute's sleep every fifth minute.
         rows, clock, energy = [], 0, 40_000_000
         for n in range(80):
             rows.append({"id": n, "status": "Discharging", "ac_online": 0,
+                         "energy_full_uwh": 53_000_000,
                          "power_now_uw": 6_000_000, "energy_now_uwh": energy,
                          "timestamp": f"2026-01-01T{10 + clock // 60:02d}:{clock % 60:02d}:00"})
             clock += 2 if n % 5 == 4 else 1
@@ -544,6 +582,20 @@ class BatteryOnlyProcesses(unittest.TestCase):
         self.assertEqual(total(True), 30 + 6)
         self.assertEqual(total(False), cpu)
 
+    def test_failed_scan_makes_the_next_interval_unknown(self):
+        conn = memory_db()
+        daemon._last_on_battery = None
+        self.addCleanup(setattr, daemon, "_last_on_battery", None)
+        self.addCleanup(daemon._last_cpu_time.clear)
+        proc = lambda ms: [{"pid": 1, "name": "app", "cpu_time_ms": ms, "starttime": 1}]
+        with mock.patch.object(daemon, "read_processes",
+                               side_effect=[proc(10), OSError, proc(59010)]):
+            daemon.log_processes(conn, reading(status="Charging", ac_online=1))
+            with self.assertRaises(OSError):
+                daemon.log_processes(conn, reading())
+            daemon.log_processes(conn, reading())
+        self.assertEqual(_process_totals(conn, "-1 hour", True), [])
+
 
 class SampleSafety(unittest.TestCase):
     """Whatever else fails, the battery sample must survive."""
@@ -570,6 +622,10 @@ class SampleSafety(unittest.TestCase):
             raise RuntimeError
         self.assertEqual(self.collect(read_processes=fail), 1)
 
+    def test_clock_failure(self):
+        with mock.patch.object(gaps, "clocks", side_effect=OSError):
+            self.assertEqual(self.collect(), 1)
+
 
 class SeveralBatteries(unittest.TestCase):
     def read(self, *packs):
@@ -588,6 +644,30 @@ class SeveralBatteries(unittest.TestCase):
                          (70, 42_000_000))
         one = self.read(good, bad)
         self.assertEqual((one["capacity_pct"], one["energy_now_uwh"]), (70, None))
+
+    def test_percentage_stays_weighted_when_a_pack_is_unreadable(self):
+        big = reading(capacity_pct=90, energy_now_uwh=54_000_000,
+                      energy_full_uwh=60_000_000)
+        small = reading(capacity_pct=10, energy_now_uwh=1_000_000,
+                        energy_full_uwh=10_000_000)
+        lost = {**small, "energy_now_uwh": None}
+        self.assertEqual(self.read(big, small)["capacity_pct"], 79)
+        self.assertEqual(self.read(big, lost)["capacity_pct"], 79)
+
+    def test_mouse_battery_and_empty_bay_are_ignored(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, files in (
+                    ("BAT0", {"scope": "System", "capacity": 8}),
+                    ("BAT1", {"capacity": 9}),
+                    ("BAT2", {"capacity": 0, "present": 0}),
+                    ("hidpp_battery_0", {"scope": "Device", "capacity": 100})):
+                supply = Path(folder) / name
+                supply.mkdir()
+                for key, value in {"type": "Battery", **files}.items():
+                    (supply / key).write_text(f"{value}\n")
+            with mock.patch.object(reader, "POWER_SUPPLY_PATH", Path(folder)):
+                self.assertEqual([p.name for p in reader.find_batteries()],
+                                 ["BAT0", "BAT1"])
 
 
 class DatabaseUpgrades(unittest.TestCase):
@@ -650,6 +730,30 @@ class DatabaseUpgrades(unittest.TestCase):
         self.assertFalse(opener.waiting)
         self.assertEqual(self.count(slow), (1, 0))
 
+    def test_new_database_opened_from_many_threads(self):
+        for _round in range(20):
+            path, errors = self.on_disk(), []
+            start = threading.Barrier(4)
+
+            def work():
+                start.wait()
+                try:
+                    conn = database.get_connection(path)
+                    init_db(conn)
+                    conn.execute("""INSERT INTO battery_log (capacity_pct, status)
+                                    VALUES (70, 'Discharging')""")
+                    conn.commit()
+                    conn.close()
+                except Exception as e:
+                    errors.append(e)
+            threads = [threading.Thread(target=work) for _ in range(4)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertEqual(errors, [])
+            self.assertEqual(self.count(self.open(path)), (4, 0))
+
     def test_opening_a_current_database_writes_nothing(self):
         path = self.on_disk()
         writer = self.open(path)
@@ -660,9 +764,10 @@ class DatabaseUpgrades(unittest.TestCase):
         init_db(reader_conn)  # would raise "database is locked"
         writer.rollback()
 
-    def test_newer_database_keeps_its_version(self):
+    def test_newer_database_is_left_alone(self):
         conn = self.filled(3)
-        init_db(conn)
+        with self.assertRaises(database.NewerDatabase):
+            init_db(conn)
         self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 3)
         self.assertEqual(self.count(conn), (1, 1))
 

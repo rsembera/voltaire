@@ -15,7 +15,7 @@ from datetime import datetime
 
 from voltaire import gaps
 from voltaire.config import load as load_config, write_default
-from voltaire.database import get_connection, init_db
+from voltaire.database import NewerDatabase, get_connection, init_db
 from voltaire.reader import read_battery, read_processes
 from voltaire.i18n import _
 
@@ -240,7 +240,8 @@ def collect_once(conn, interval=60):
         # cost us the sample.
         conn.commit()
         try:
-            record_gap(conn, sample_id, clocks, interval)
+            if clocks is not None:
+                record_gap(conn, sample_id, clocks, interval)
             conn.commit()
         except Exception:
             conn.rollback()
@@ -262,15 +263,27 @@ def read_steady():
     """Read the battery and the clocks as of the same moment.
 
     If the machine went to sleep between the two, they describe different
-    moments, so read again.
+    moments, so read again. The clocks are None if that keeps happening or
+    they can't be read: the battery reading still counts, and only the gap
+    before it goes unlabelled.
     """
     for _attempt in range(3):
-        before = gaps.clocks()
+        before = _clocks_or_none()
         bat = read_battery()
-        after = gaps.clocks()
+        after = _clocks_or_none()
+        if before is None or after is None:
+            return bat, None
         if after[1] - before[1] < 1:
-            break
-    return bat, after
+            return bat, after
+    return bat, None
+
+
+def _clocks_or_none():
+    try:
+        return gaps.clocks()
+    except OSError:
+        log.exception("Could not read the clocks")
+        return None
 
 
 def on_battery(bat):
@@ -283,17 +296,19 @@ def on_battery(bat):
 def log_processes(conn, bat):
     """Log the busiest processes since the previous cycle."""
     global _last_collect_ticks, _last_on_battery
-    ends = (_last_on_battery, on_battery(bat))
-    whole_interval = None if None in ends else int(all(ends))
-    _last_on_battery = ends[1]
-
+    start_on_battery, _last_on_battery = _last_on_battery, None
     # Process data — cpu_time_ms from /proc/<pid>/stat is cumulative since
     # process start. Compute the per-interval *delta* for every process, THEN
     # keep the top N by delta. Selecting top-N on lifetime totals (the old
     # behaviour) meant briefly-busy processes never got logged, and PIDs
     # bouncing in and out of the top 20 kept losing their baselines.
     now_ticks = time.clock_gettime(time.CLOCK_BOOTTIME) * _CLK_TCK
+    # If this fails, the start of the next interval stays unknown: its CPU
+    # time will reach back past this cycle.
     processes = read_processes()
+    _last_on_battery = on_battery(bat)
+    ends = (start_on_battery, _last_on_battery)
+    whole_interval = None if None in ends else int(all(ends))
     current_seen = set()
     deltas = []
     for proc in processes:
@@ -537,7 +552,13 @@ def main():
              "enabled" if notif_on else "disabled", low_pct, critical_pct)
 
     conn = get_connection()
-    init_db(conn)
+    try:
+        init_db(conn)
+    except NewerDatabase as e:
+        # A normal exit, so that systemd doesn't keep restarting us.
+        log.error("%s. Nothing will be recorded.", e)
+        conn.close()
+        return
     record_interval(conn, interval)
 
     # Prune old data on startup, then once a day in the loop below —

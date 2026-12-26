@@ -18,8 +18,10 @@ voltaire (1.2.0) UNRELEASED; urgency=medium
   * Upgrades: a future change of database version can no longer wipe the last
     30 days of history. Only pre-release databases with local-time stamps are
     cleared, as was always intended, and only once they are backed up.
-  * Reliability: the app and daemon starting together on a new database can't
-    clear it; a failure while logging processes no longer loses the battery
+  * Batteries in wireless mice, keyboards and headsets are no longer mistaken
+    for the laptop's own, which could hide a low-battery warning.
+  * Reliability: version 1.2.0 of the app and daemon starting together on a
+    new database can't clear it; a failure while logging processes no longer loses the battery
     sample or holds up the database; an unreadable second battery is no
     longer counted as a loss of charge.
   * Removed the pre-sleep "charger not charging" hook, which could only show

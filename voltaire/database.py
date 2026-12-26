@@ -3,6 +3,7 @@
 import logging
 import sqlite3
 import os
+import time
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -130,14 +131,34 @@ def get_connection(db_path=None):
         db_path = get_db_path()
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     # Two processes share this DB (daemon writes, app reads). WAL keeps
     # readers and writers out of each other's way, but a brief lock is
     # still possible around checkpoints — wait up to 3s instead of
     # immediately raising SQLITE_BUSY.
     conn.execute("PRAGMA busy_timeout=3000")
+    _enable_wal(conn)
     return conn
+
+
+def _enable_wal(conn):
+    """Switch to WAL mode, which sticks to the file once set.
+
+    SQLite doesn't wait its turn for this one, so if the app and the daemon
+    both open a new database at once, one of them has to try again.
+    """
+    for attempt in range(40):
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            return
+        except sqlite3.OperationalError:
+            if attempt == 39:
+                raise
+            time.sleep(0.05)
+
+
+class NewerDatabase(RuntimeError):
+    """The database was written by a later version of Voltaire."""
 
 
 def _backup_before_upgrade(conn, old_version):
@@ -210,18 +231,17 @@ def init_db(conn):
 
     Post-1.0, schema changes should be additive. An upgrade snapshots the
     database to <db>.bak first; the one destructive upgrade (pre-UTC data)
-    is refused if that snapshot can't be made.
+    is refused if that snapshot can't be made. A database from a newer version
+    raises NewerDatabase and is left alone.
     """
     if _is_current(conn):
         return
-    if _version(conn) > SCHEMA_VERSION:
-        # Written by a newer Voltaire. Leave its version stamp and tables be.
-        log.warning("Database is from a newer version of Voltaire")
-        return
-
     conn.execute("BEGIN IMMEDIATE")
     try:
         version = _version(conn)  # may have changed while we waited
+        if version > SCHEMA_VERSION:
+            raise NewerDatabase(
+                "This database is from a newer version of Voltaire")
         if version < SCHEMA_VERSION and "battery_log" in _table_names(conn):
             backed_up = _backup_before_upgrade(conn, version)
             if version < FIRST_UTC_VERSION:

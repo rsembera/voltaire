@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Voltaire\n"
 "Report-Msgid-Bugs-To: https://github.com/rsembera/voltaire/issues\n"
-"POT-Creation-Date: 2026-12-26 11:41-0500\n"
+"POT-Creation-Date: 2026-12-26 12:14-0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,293 +18,293 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
-#: voltaire/app.py:30
+#: voltaire/app.py:31
 msgid "Charging"
 msgstr ""
 
-#: voltaire/app.py:30
+#: voltaire/app.py:31
 msgid "Discharging"
 msgstr ""
 
-#: voltaire/app.py:30
+#: voltaire/app.py:31
 msgid "Not charging"
 msgstr ""
 
-#: voltaire/app.py:31
+#: voltaire/app.py:32
 msgid "Full"
 msgstr ""
 
-#: voltaire/app.py:31
+#: voltaire/app.py:32
 msgid "Unknown"
 msgstr ""
 
-#: voltaire/app.py:76
+#: voltaire/app.py:77
 #, python-brace-format
 msgid "Slept {duration}"
 msgstr ""
 
-#: voltaire/app.py:80
+#: voltaire/app.py:81
 msgid "cost unknown"
 msgstr ""
 
-#: voltaire/app.py:81
+#: voltaire/app.py:82
 msgid "under 1%"
 msgstr ""
 
-#: voltaire/app.py:89
+#: voltaire/app.py:90
 msgid "Shut down or logged out"
 msgstr ""
 
-#: voltaire/app.py:91
+#: voltaire/app.py:92
 msgid "Ended unexpectedly"
 msgstr ""
 
-#: voltaire/app.py:92
+#: voltaire/app.py:93
 msgid "Voltaire wasn't running"
 msgstr ""
 
-#: voltaire/app.py:514
+#: voltaire/app.py:524
 msgid "Voltaire"
 msgstr ""
 
-#: voltaire/app.py:542
+#: voltaire/app.py:552
 msgid "Preferences"
 msgstr ""
 
-#: voltaire/app.py:618
+#: voltaire/app.py:628
 msgid "Voltaire Preferences"
 msgstr ""
 
-#: voltaire/app.py:626
+#: voltaire/app.py:636
 msgid "Settings"
 msgstr ""
 
-#: voltaire/app.py:632
+#: voltaire/app.py:642
 msgid "Notifications"
 msgstr ""
 
-#: voltaire/app.py:633
+#: voltaire/app.py:643
 msgid "Desktop alerts sent by the background daemon"
 msgstr ""
 
-#: voltaire/app.py:638
+#: voltaire/app.py:648
 msgid "Enable Notifications"
 msgstr ""
 
-#: voltaire/app.py:639
+#: voltaire/app.py:649
 msgid "Low battery warnings and charged alerts"
 msgstr ""
 
-#: voltaire/app.py:646
+#: voltaire/app.py:656
 msgid "Low Battery Warning"
 msgstr ""
 
-#: voltaire/app.py:647
+#: voltaire/app.py:657
 msgid "Percentage at which to warn"
 msgstr ""
 
-#: voltaire/app.py:654
+#: voltaire/app.py:664
 msgid "Critical Battery Warning"
 msgstr ""
 
-#: voltaire/app.py:655
+#: voltaire/app.py:665
 msgid "Percentage at which to send urgent alert"
 msgstr ""
 
-#: voltaire/app.py:662
+#: voltaire/app.py:672
 msgid "Data Collection"
 msgstr ""
 
-#: voltaire/app.py:663
+#: voltaire/app.py:673
 msgid "Controls the background daemon sampling rate"
 msgstr ""
 
-#: voltaire/app.py:667
+#: voltaire/app.py:677
 msgid "Sampling Interval"
 msgstr ""
 
-#: voltaire/app.py:668
+#: voltaire/app.py:678
 msgid "Seconds between battery readings"
 msgstr ""
 
-#: voltaire/app.py:675
+#: voltaire/app.py:685
 msgid "Data Export"
 msgstr ""
 
-#: voltaire/app.py:676
+#: voltaire/app.py:686
 msgid "Export the recorded battery samples to a CSV file"
 msgstr ""
 
-#: voltaire/app.py:680 voltaire/app.py:772
+#: voltaire/app.py:690 voltaire/app.py:782
 msgid "Export Battery History"
 msgstr ""
 
-#: voltaire/app.py:681
+#: voltaire/app.py:691
 msgid "Every sample from the last 30 days"
 msgstr ""
 
-#: voltaire/app.py:682
+#: voltaire/app.py:692
 msgid "Export…"
 msgstr ""
 
-#: voltaire/app.py:695
+#: voltaire/app.py:705
 msgid "Apply & Restart Daemon"
 msgstr ""
 
-#: voltaire/app.py:696
+#: voltaire/app.py:706
 msgid "Saves settings and restarts the background service"
 msgstr ""
 
-#: voltaire/app.py:697
+#: voltaire/app.py:707
 msgid "Apply"
 msgstr ""
 
-#: voltaire/app.py:745
+#: voltaire/app.py:755
 msgid "Settings saved, but the daemon could not be restarted"
 msgstr ""
 
-#: voltaire/app.py:786
+#: voltaire/app.py:796
 #, python-brace-format
 msgid "Exported to {path}"
 msgstr ""
 
-#: voltaire/app.py:792
+#: voltaire/app.py:802
 #, python-brace-format
 msgid "Export failed: {error}"
 msgstr ""
 
-#: voltaire/app.py:846
+#: voltaire/app.py:856
 msgid "No Battery"
 msgstr ""
 
-#: voltaire/app.py:850
+#: voltaire/app.py:860
 msgid "No Battery Detected"
 msgstr ""
 
-#: voltaire/app.py:854
+#: voltaire/app.py:864
 msgid ""
 "Voltaire could not find a battery.\n"
 "No Battery-type device found in /sys/class/power_supply/."
 msgstr ""
 
-#: voltaire/app.py:865
+#: voltaire/app.py:875
 msgid "Dashboard"
 msgstr ""
 
-#: voltaire/app.py:892 voltaire/app.py:928
+#: voltaire/app.py:902 voltaire/app.py:938
 msgid "Current"
 msgstr ""
 
-#: voltaire/app.py:896
+#: voltaire/app.py:906
 msgid "Power Draw"
 msgstr ""
 
-#: voltaire/app.py:903 voltaire/app.py:1698 voltaire/app.py:1713
+#: voltaire/app.py:913 voltaire/app.py:1708 voltaire/app.py:1723
 msgid "Time Remaining"
 msgstr ""
 
-#: voltaire/app.py:910
+#: voltaire/app.py:920
 msgid "Energy"
 msgstr ""
 
-#: voltaire/app.py:917
+#: voltaire/app.py:927
 msgid "Charge Thresholds"
 msgstr ""
 
-#: voltaire/app.py:924
+#: voltaire/app.py:934
 msgid "Drain Rate"
 msgstr ""
 
-#: voltaire/app.py:929 voltaire/app.py:1776
+#: voltaire/app.py:939 voltaire/app.py:1786
 msgid "Based on current power draw"
 msgstr ""
 
-#: voltaire/app.py:935
+#: voltaire/app.py:945
 msgid "Session Average"
 msgstr ""
 
-#: voltaire/app.py:936 voltaire/app.py:1770 voltaire/app.py:1783
+#: voltaire/app.py:946 voltaire/app.py:1780 voltaire/app.py:1793
 msgid "Current awake stretch on battery"
 msgstr ""
 
-#: voltaire/app.py:943
+#: voltaire/app.py:953
 msgid "Last Sleep on Battery"
 msgstr ""
 
-#: voltaire/app.py:961
+#: voltaire/app.py:971
 msgid "History"
 msgstr ""
 
-#: voltaire/app.py:993
+#: voltaire/app.py:1003
 msgid "On Battery"
 msgstr ""
 
-#: voltaire/app.py:997
+#: voltaire/app.py:1007
 msgid "On AC"
 msgstr ""
 
-#: voltaire/app.py:998
+#: voltaire/app.py:1008
 msgid "AC state uncertain"
 msgstr ""
 
-#: voltaire/app.py:1019
+#: voltaire/app.py:1029
 msgid "Battery Level (%)"
 msgstr ""
 
-#: voltaire/app.py:1030
+#: voltaire/app.py:1040
 msgid "Power Draw (W)"
 msgstr ""
 
-#: voltaire/app.py:1043
+#: voltaire/app.py:1053
 msgid "Sleep and Shutdowns"
 msgstr ""
 
-#: voltaire/app.py:1045
+#: voltaire/app.py:1055
 msgid "Sleep is listed only when it began and ended on battery"
 msgstr ""
 
-#: voltaire/app.py:1193
+#: voltaire/app.py:1203
 #, python-brace-format
 msgid "Latest: {time}"
 msgstr ""
 
-#: voltaire/app.py:1196
+#: voltaire/app.py:1206
 msgid "No data"
 msgstr ""
 
-#: voltaire/app.py:1267
+#: voltaire/app.py:1277
 msgid "Health"
 msgstr ""
 
-#: voltaire/app.py:1289
+#: voltaire/app.py:1299
 msgid "Battery Health"
 msgstr ""
 
-#: voltaire/app.py:1294
+#: voltaire/app.py:1304
 msgid "Battery Details"
 msgstr ""
 
-#: voltaire/app.py:1298
+#: voltaire/app.py:1308
 msgid "Design Capacity"
 msgstr ""
 
-#: voltaire/app.py:1304
+#: voltaire/app.py:1314
 msgid "Current Full Capacity"
 msgstr ""
 
-#: voltaire/app.py:1310
+#: voltaire/app.py:1320
 msgid "Charge Cycles"
 msgstr ""
 
-#: voltaire/app.py:1316
+#: voltaire/app.py:1326
 msgid "Voltage"
 msgstr ""
 
-#: voltaire/app.py:1322
+#: voltaire/app.py:1332
 msgid "Full Capacity Over Time (Wh)"
 msgstr ""
 
-#: voltaire/app.py:1373
+#: voltaire/app.py:1383
 #, python-brace-format
 msgid ""
 "Collecting data — {days} more day needed before the capacity trend chart is "
@@ -315,64 +315,64 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: voltaire/app.py:1546
+#: voltaire/app.py:1556
 msgid "Processes"
 msgstr ""
 
-#: voltaire/app.py:1558
+#: voltaire/app.py:1568
 msgid "1 Hour"
 msgstr ""
 
-#: voltaire/app.py:1558
+#: voltaire/app.py:1568
 msgid "24 Hours"
 msgstr ""
 
-#: voltaire/app.py:1568
+#: voltaire/app.py:1578
 msgid "Top processes by CPU time (proxy for battery impact)"
 msgstr ""
 
-#: voltaire/app.py:1573
+#: voltaire/app.py:1583
 msgid "Only count time on battery"
 msgstr ""
 
-#: voltaire/app.py:1595
+#: voltaire/app.py:1605
 msgid "Top Consumers"
 msgstr ""
 
-#: voltaire/app.py:1631
+#: voltaire/app.py:1641
 msgid "No time on battery in this period"
 msgstr ""
 
-#: voltaire/app.py:1633
+#: voltaire/app.py:1643
 msgid "No data yet"
 msgstr ""
 
-#: voltaire/app.py:1634
+#: voltaire/app.py:1644
 msgid "Waiting for process snapshots to accumulate"
 msgstr ""
 
-#: voltaire/app.py:1649
+#: voltaire/app.py:1659
 #, python-brace-format
 msgid "CPU: {time}"
 msgstr ""
 
-#: voltaire/app.py:1710
+#: voltaire/app.py:1720
 msgid "Time to Full"
 msgstr ""
 
-#: voltaire/app.py:1763
+#: voltaire/app.py:1773
 msgid "— (charging)"
 msgstr ""
 
-#: voltaire/app.py:1765
+#: voltaire/app.py:1775
 msgid "— (on AC)"
 msgstr ""
 
-#: voltaire/app.py:1784 voltaire/app.py:1790
+#: voltaire/app.py:1794 voltaire/app.py:1800
 msgid "Calculating..."
 msgstr ""
 
-#: voltaire/app.py:1786
+#: voltaire/app.py:1796
 #, python-brace-format
 msgid "{duration} on battery"
 msgstr ""

@@ -12,7 +12,7 @@ MIN_SLEEP_SECONDS = 60
 # Below this, the awake minutes at either end distort the average draw.
 MIN_WATTS_SECONDS = 30 * 60
 # More awake time than this around the sleep and its cost isn't the sleep's.
-MAX_AWAKE_SECONDS = 5 * 60
+MAX_AWAKE_SECONDS = 5 * 60 + 30  # the longest interval, plus some slack
 MAX_AWAKE_SHARE = 0.10
 
 
@@ -66,6 +66,17 @@ def classify(prev_boot, prev_offset, clean_stop, boot, offset, gap_seconds,
     return None
 
 
+def comparable(full_before, full_after):
+    """True if two energy readings are on the same footing.
+
+    A different full capacity means a battery was added, removed or
+    unreadable; a missing one means there is no energy reading to compare.
+    """
+    if full_before is None or full_after is None:
+        return full_before is full_after
+    return abs(full_after - full_before) <= 0.05 * full_before
+
+
 def slept_on_battery(gap):
     """True for a sleep that, as far as the record shows, used no charger."""
     if gap["kind"] != "sleep":
@@ -97,16 +108,18 @@ def sleep_cost(gap):
     if not all(readings):
         return None
     start, end, full_start, full_end = readings
-    # A different total means a battery was added, removed or unreadable.
-    if abs(full_end - full_start) > 0.05 * full_start:
+    if not comparable(full_start, full_end) or end >= start:
         return None
-    if end >= start:
+    lost = start - end
+    pct = lost / full_end * 100
+    # The energy figures and the percentages should tell the same story. If
+    # not, the energy is probably worked out from a voltage that has moved.
+    if abs(pct - (gap["capacity_start"] - gap["capacity_end"])) > 2:
         return None
     slept, total = gap["slept_seconds"], gap["gap_seconds"]
     awake = total - slept
     if awake < -2 or awake > min(MAX_AWAKE_SECONDS, MAX_AWAKE_SHARE * slept):
         return None
-    lost = start - end
     watts = (lost / 1_000_000 / (total / 3600)
              if slept >= MIN_WATTS_SECONDS else None)
-    return {"pct": lost / full_end * 100, "watts": watts}
+    return {"pct": pct, "watts": watts}

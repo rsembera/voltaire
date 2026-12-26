@@ -65,7 +65,7 @@ Voltaire is a battery hub with four views:
 - Charging/discharging segments colour-coded (blue = on battery, green = on AC — charging or held at the threshold, grey = genuinely uncertain). Across a data gap the colour is inferred from how the battery level moved, not from the AC flag alone — capacity can only rise on AC — so a gap is left grey only when the level is inconclusive (e.g. flat across a long gap)
 - Suspend gap handling with charging inference across gaps; the gap threshold scales with the configured sampling interval
 - Gap periods shown as dashed lines with faint fill — inferred, not measured
-- Sleep and Shutdowns: what each interruption in the window was. Sleeps on a charger aren't listed. A sleep's cost is given only if it can be put down to the sleep itself, and wattage only from 30 minutes up; otherwise it reads "cost unknown". Recorded from version 1.2.0 on
+- Sleep and Shutdowns: what each interruption in the window was. Sleeps on a charger aren't listed. A sleep's cost is measured between the last reading before it and the first one after, so it includes a minute or two awake; if that is too large a share, or the readings disagree, it reads "cost unknown". Wattage is given only from 30 minutes up. Recorded from version 1.2.0 on
 - Anchor point at window boundary extrapolated from last known reading
 - Native Cairo rendering — zero idle CPU, no background compositor
 

@@ -41,8 +41,15 @@ def _supplies_of_type(wanted):
 
 
 def find_batteries():
-    """Return all battery paths under /sys/class/power_supply/."""
-    return list(_supplies_of_type("Battery"))
+    """Return the paths of the computer's own batteries.
+
+    Wireless mice, keyboards and headsets appear here too, marked with scope
+    "Device". Counting one would average its charge with the laptop's. Laptop
+    batteries say "System" or have no scope file. Empty bays are skipped.
+    """
+    return [p for p in _supplies_of_type("Battery")
+            if _read_str(p / "scope") != "Device"
+            and _read_int(p / "present") != 0]
 
 
 def read_ac_online():
@@ -174,8 +181,17 @@ def read_battery():
     elif energy_now is not None and energy_full:
         capacity = round(energy_now / energy_full * 100)
     else:
-        caps = [r["capacity_pct"] for r in readings if r["capacity_pct"] is not None]
-        capacity = round(sum(caps) / len(caps)) if caps else None
+        # Weighted by size where the sizes are known, so that losing sight of
+        # one pack's charge doesn't shift the total.
+        known = [(r["capacity_pct"], r["energy_full_uwh"]) for r in readings
+                 if r["capacity_pct"] is not None]
+        if not known:
+            capacity = None
+        elif all(full for _pct, full in known):
+            capacity = round(sum(pct * full for pct, full in known)
+                             / sum(full for _pct, full in known))
+        else:
+            capacity = round(sum(pct for pct, _full in known) / len(known))
 
     # Status: dual-battery systems charge/discharge one pack at a time, so
     # an active state on any pack describes the system. Priority order:

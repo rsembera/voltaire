@@ -48,7 +48,8 @@ RestartSec=10
 WantedBy=default.target
 EOF
 systemctl --user daemon-reload
-systemctl --user enable --now voltaire-daemon.service
+systemctl --user enable voltaire-daemon.service
+systemctl --user restart voltaire-daemon.service   # picks up new code on an upgrade
 echo "Installed and started systemd user service"
 
 # 3. Install desktop entry

@@ -12,10 +12,11 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Gtk, Adw, GLib
 from voltaire.config import load as load_config, get_config_path
-from voltaire.gaps import gap_threshold_for, sleep_cost, slept_on_battery
+from voltaire.gaps import (comparable, gap_threshold_for, sleep_cost,
+                           slept_on_battery)
 from voltaire.i18n import N_, _, ngettext
 from voltaire.reader import read_battery, battery_present
-from voltaire.database import get_connection, init_db
+from voltaire.database import NewerDatabase, get_connection, init_db
 
 log = logging.getLogger(__name__)
 
@@ -154,7 +155,8 @@ def _power_correction(rows, breaks, interval_at):
     for row in rows:
         usable = (row["status"] == "Discharging" and row["ac_online"] != 1
                   and row["power_now_uw"] and row["energy_now_uwh"] is not None)
-        if usable and prev is not None and row["id"] not in breaks:
+        if (usable and prev is not None and row["id"] not in breaks
+                and comparable(prev["energy_full_uwh"], row["energy_full_uwh"])):
             seconds = _seconds_between(prev, row)
             if 0 < seconds <= interval_at(prev["timestamp"]) * 1.25 + 5:
                 counted += prev["energy_now_uwh"] - row["energy_now_uwh"]
@@ -173,7 +175,8 @@ def _session_samples(conn, interval_at):
 
     It starts after the last sample on AC or the last recorded interruption,
     whichever is later. Interruptions from before 1.2.0 weren't recorded, so a
-    long silence between samples counts as one too.
+    long silence between samples counts as one too. So does a clock set back or
+    a battery added or removed: figures from either side can't be compared.
     """
     last_ac = conn.execute(
         """SELECT id FROM battery_log
@@ -186,12 +189,19 @@ def _session_samples(conn, interval_at):
     # is NULL, and NULL != 1 evaluates to NULL — which would exclude every row
     # and leave the session average stuck forever.
     rows = conn.execute(
-        """SELECT timestamp, capacity_pct, energy_now_uwh FROM battery_log
+        """SELECT timestamp, capacity_pct, energy_now_uwh, energy_full_uwh
+           FROM battery_log
            WHERE id >= ? AND ac_online IS NOT 1 AND status = 'Discharging'
            ORDER BY id ASC""", (start,)).fetchall()
     for i in range(len(rows) - 1, 0, -1):
-        if (_seconds_between(rows[i - 1], rows[i])
-                > gap_threshold_for(interval_at(rows[i - 1]["timestamp"]))):
+        before, after = rows[i - 1], rows[i]
+        seconds = _seconds_between(before, after)
+        if (seconds < 0
+                or seconds > gap_threshold_for(interval_at(before["timestamp"]))
+                or not comparable(before["energy_full_uwh"],
+                                  after["energy_full_uwh"])
+                or ((before["energy_now_uwh"] is None)
+                    != (after["energy_now_uwh"] is None))):
             return rows[i:]
     return rows
 
@@ -592,7 +602,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         """Recompute the sensor correction from the last week of samples."""
         rows = self.conn.execute(
             """SELECT id, timestamp, status, ac_online, power_now_uw,
-                      energy_now_uwh
+                      energy_now_uwh, energy_full_uwh
                FROM battery_log
                WHERE timestamp > strftime('%Y-%m-%dT%H:%M:%S', 'now', '-7 days')
                ORDER BY id ASC""")
@@ -1714,26 +1724,26 @@ class VoltaireWindow(Adw.ApplicationWindow):
         else:
             self.time_suffix_label.set_label("—")
 
-        if bat["energy_now_uwh"] and bat["energy_full_uwh"]:
-            self.energy_suffix_label.set_label(
-                f"{bat['energy_now_uwh']/1_000_000:.1f} / {bat['energy_full_uwh']/1_000_000:.1f} Wh")
+        def wh(key):
+            return None if bat[key] is None else bat[key] / 1_000_000
 
-        if bat["charge_start_threshold"] and bat["charge_end_threshold"]:
-            self.threshold_suffix_label.set_label(
-                f"{bat['charge_start_threshold']}% – {bat['charge_end_threshold']}%")
-
-        if bat["energy_full_uwh"] and bat["energy_full_design_uwh"]:
-            health = bat["energy_full_uwh"] / bat["energy_full_design_uwh"] * 100
-            self.health_label.set_markup(f"<span size='48000'>{health:.1f}%</span>")
-
-        if bat["energy_full_design_uwh"]:
-            self.design_cap_suffix.set_label(f"{bat['energy_full_design_uwh']/1_000_000:.1f} Wh")
-        if bat["energy_full_uwh"]:
-            self.full_cap_suffix.set_label(f"{bat['energy_full_uwh']/1_000_000:.1f} Wh")
-        if bat["cycle_count"] is not None:
-            self.cycle_suffix.set_label(str(bat["cycle_count"]))
-        if bat["voltage_now_uv"] is not None:
-            self.voltage_suffix.set_label(f"{bat['voltage_now_uv']/1_000_000:.3f} V")
+        # Every value falls back to a dash: a stale one looks like a reading.
+        now, full, design = (wh("energy_now_uwh"), wh("energy_full_uwh"),
+                             wh("energy_full_design_uwh"))
+        self.energy_suffix_label.set_label(
+            f"{now:.1f} / {full:.1f} Wh" if now is not None and full else "—")
+        start, end = bat["charge_start_threshold"], bat["charge_end_threshold"]
+        self.threshold_suffix_label.set_label(
+            f"{start}% – {end}%" if start and end else "—")
+        health = f"{full / design * 100:.1f}" if full and design else "—"
+        self.health_label.set_markup(f"<span size='48000'>{health}%</span>")
+        self.design_cap_suffix.set_label(f"{design:.1f} Wh" if design else "—")
+        self.full_cap_suffix.set_label(f"{full:.1f} Wh" if full else "—")
+        self.cycle_suffix.set_label(
+            str(bat["cycle_count"]) if bat["cycle_count"] is not None else "—")
+        self.voltage_suffix.set_label(
+            f"{bat['voltage_now_uv'] / 1_000_000:.3f} V"
+            if bat["voltage_now_uv"] is not None else "—")
 
         self._update_drain_rates(bat, status)
         self._update_last_sleep()
@@ -1806,6 +1816,13 @@ class VoltaireApp(Adw.Application):
 
 
 def main():
+    conn = get_connection()
+    try:
+        init_db(conn)
+    except NewerDatabase as e:
+        sys.exit(f"{e}. Please update Voltaire.")
+    finally:
+        conn.close()
     app = VoltaireApp()
     app.run(sys.argv)
 
