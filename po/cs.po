@@ -39,32 +39,27 @@ msgid "Unknown"
 msgstr "Neznámý"
 
 #: voltaire/app.py:77
-#, fuzzy, python-brace-format
+#, python-brace-format
 msgid "Slept {duration}"
 msgstr "Uspáno na {duration}"
 
 #: voltaire/app.py:81
-#, fuzzy
 msgid "cost unknown"
 msgstr "spotřeba neznámá"
 
 #: voltaire/app.py:82
-#, fuzzy
 msgid "under 1%"
 msgstr "méně než 1 %"
 
 #: voltaire/app.py:90
-#, fuzzy
 msgid "Shut down or logged out"
 msgstr "Vypnuto nebo odhlášeno"
 
 #: voltaire/app.py:92
-#, fuzzy
 msgid "Ended unexpectedly"
 msgstr "Neočekávané ukončení"
 
 #: voltaire/app.py:93
-#, fuzzy
 msgid "Voltaire wasn't running"
 msgstr "Voltaire nebyl spuštěn"
 
@@ -236,7 +231,6 @@ msgid "Current awake stretch on battery"
 msgstr "Aktuální doba provozu na baterii bez uspání"
 
 #: voltaire/app.py:953
-#, fuzzy
 msgid "Last Sleep on Battery"
 msgstr "Poslední uspání na baterii"
 
@@ -265,14 +259,12 @@ msgid "Power Draw (W)"
 msgstr "Příkon (W)"
 
 #: voltaire/app.py:1053
-#, fuzzy
 msgid "Sleep and Shutdowns"
 msgstr "Uspání a vypnutí"
 
 #: voltaire/app.py:1055
-#, fuzzy
 msgid "Sleep is listed only when it began and ended on battery"
-msgstr "Uspání se zobrazí, jen když začalo i skončilo na baterii"
+msgstr "Uspání se zobrazí pouze tehdy, pokud začalo i skončilo při napájení z baterie"
 
 #: voltaire/app.py:1203
 #, python-brace-format
@@ -316,22 +308,16 @@ msgid "Full Capacity Over Time (Wh)"
 msgstr "Vývoj maximální kapacity v čase (Wh)"
 
 #: voltaire/app.py:1383
-#, fuzzy, python-brace-format
+#, python-brace-format
 msgid ""
 "Collecting data — {days} more day needed before the capacity trend chart is "
 "available."
 msgid_plural ""
 "Collecting data — {days} more days needed before the capacity trend chart is "
 "available."
-msgstr[0] ""
-"Shromažďují se data — ještě {days} den, než bude dostupný graf vývoje "
-"kapacity."
-msgstr[1] ""
-"Shromažďují se data — ještě {days} dny, než bude dostupný graf vývoje "
-"kapacity."
-msgstr[2] ""
-"Shromažďují se data — ještě {days} dní, než bude dostupný graf vývoje "
-"kapacity."
+msgstr[0] "Probíhá sběr dat – počet dní do zobrazení grafu vývoje kapacity: {days}."
+msgstr[1] "Probíhá sběr dat – počet dní do zobrazení grafu vývoje kapacity: {days}."
+msgstr[2] "Probíhá sběr dat – počet dní do zobrazení grafu vývoje kapacity: {days}."
 
 #: voltaire/app.py:1556
 msgid "Processes"
@@ -351,18 +337,16 @@ msgstr ""
 "Procesy s nejvyšším časem procesoru (orientační vliv na spotřebu baterie)"
 
 #: voltaire/app.py:1583
-#, fuzzy
 msgid "Only count time on battery"
-msgstr "Počítat jen dobu na baterii"
+msgstr "Započítávat pouze dobu provozu na baterii"
 
 #: voltaire/app.py:1605
 msgid "Top Consumers"
 msgstr "Největší spotřeba"
 
 #: voltaire/app.py:1641
-#, fuzzy
 msgid "No time on battery in this period"
-msgstr "V tomto období žádný provoz na baterii"
+msgstr "V tomto období nebyl zaznamenán provoz na baterii"
 
 #: voltaire/app.py:1643
 msgid "No data yet"
