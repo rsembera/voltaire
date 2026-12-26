@@ -15,6 +15,7 @@ import logging
 from voltaire.config import load as load_config, write_default
 from voltaire.database import get_connection, init_db
 from voltaire.reader import read_battery, read_processes
+from voltaire.i18n import _
 
 # Number of top processes (by per-interval CPU delta) logged each cycle
 TOP_N_PROCESSES = 20
@@ -105,8 +106,8 @@ class NotificationState:
         if is_discharging:
             if pct <= self.critical_pct and not self.critical_notified:
                 notify(
-                    "Battery Critical",
-                    f"{pct}% remaining — plug in now.",
+                    _("Battery Critical"),
+                    _("{pct}{percent} remaining — plug in now.").format(pct=pct, percent="%"),
                     urgency="critical",
                     icon="battery-caution",
                 )
@@ -119,8 +120,8 @@ class NotificationState:
 
             elif pct <= self.low_pct and not self.low_notified:
                 notify(
-                    "Battery Low",
-                    f"{pct}% remaining.",
+                    _("Battery Low"),
+                    _("{pct}{percent} remaining.").format(pct=pct, percent="%"),
                     urgency="normal",
                     icon="battery-low",
                 )
@@ -142,8 +143,8 @@ class NotificationState:
 
         if is_charging and pct >= charge_end and not self.charged_notified:
             notify(
-                "Battery Charged",
-                f"Charged to {pct}% (threshold: {charge_end}%).",
+                _("Battery Charged"),
+                _("Charged to {pct}{percent} (threshold: {charge_end}{percent}).").format(pct=pct, charge_end=charge_end, percent="%"),
                 urgency="low",
                 icon="battery-full-charged",
             )
@@ -189,9 +190,8 @@ class NotificationState:
             elif (time.monotonic() - self._stuck_since >= 600  # 10 minutes
                   and not self._stuck_notified):
                 notify(
-                    "Charger Not Charging",
-                    f"Plugged in at {pct}%, but the battery isn't charging. "
-                    f"Check the cable and power source.",
+                    _("Charger Not Charging"),
+                    _("Plugged in at {pct}{percent}, but the battery isn't charging. Check the cable and power source.").format(pct=pct, percent="%"),
                     urgency="critical",
                     icon="battery-caution",
                 )

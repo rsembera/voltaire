@@ -9,6 +9,18 @@ VOLTAIRE_PYTHON="python3"
 
 echo "Installing Voltaire from $VOLTAIRE_DIR"
 
+# 0. Compile translations (optional: without gettext the app is in English)
+if command -v msgfmt > /dev/null 2>&1; then
+    for po in "$VOLTAIRE_DIR"/po/*.po; do
+        lang="$(basename "$po" .po)"
+        mkdir -p "$VOLTAIRE_DIR/locale/$lang/LC_MESSAGES"
+        msgfmt -o "$VOLTAIRE_DIR/locale/$lang/LC_MESSAGES/voltaire.mo" "$po"
+    done
+    echo "Compiled translations"
+else
+    echo "gettext not installed, skipping translations"
+fi
+
 # 1. Create launcher script
 cat > "$VOLTAIRE_DIR/voltaire.sh" << EOF
 #!/bin/bash

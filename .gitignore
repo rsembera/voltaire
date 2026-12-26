@@ -16,3 +16,6 @@ debian/files
 debian/*.debhelper
 debian/*.substvars
 debian/voltaire/
+
+# Compiled translations (install.sh, from po/*.po)
+/locale/

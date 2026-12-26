@@ -12,6 +12,7 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Gtk, Adw, GLib
 from voltaire.config import load as load_config, get_config_path
+from voltaire.i18n import N_, _, ngettext
 from voltaire.reader import read_battery, battery_present
 from voltaire.database import get_connection, init_db
 
@@ -23,6 +24,10 @@ COL_CHRG   = (0.180, 0.757, 0.494)   # #2ec27e green – on AC (charging or held
 COL_UNKN   = (0.500, 0.500, 0.500)   # #808080 grey  – AC state uncertain
 COL_POWER  = (0.902, 0.380, 0.000)   # #e66100 orange
 ALPHA_FILL = 0.18
+
+# The kernel's battery states, listed so they reach the translation catalogue.
+_STATUS_NAMES = (N_("Charging"), N_("Discharging"), N_("Not charging"),
+                 N_("Full"), N_("Unknown"))
 
 PAD_L, PAD_R, PAD_T, PAD_B = 58, 48, 12, 36   # chart margins
 
@@ -359,7 +364,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.set_title("Voltaire")
+        self.set_title(_("Voltaire"))
         self.set_default_size(580, 640)
 
         self.conn = get_connection()
@@ -384,7 +389,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         # Gear button — opens preferences window (left side of header)
         prefs_btn = Gtk.Button()
         prefs_btn.set_icon_name("preferences-system-symbolic")
-        prefs_btn.set_tooltip_text("Preferences")
+        prefs_btn.set_tooltip_text(_("Preferences"))
         prefs_btn.connect("clicked", self._open_preferences)
         header.pack_start(prefs_btn)
 
@@ -444,7 +449,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
     def _open_preferences(self, _btn=None):
         """Open the Adw.PreferencesWindow."""
         win = Adw.PreferencesWindow()
-        win.set_title("Voltaire Preferences")
+        win.set_title(_("Voltaire Preferences"))
         win.set_transient_for(self)
         win.set_modal(True)
         win.set_default_size(520, 520)
@@ -452,63 +457,63 @@ class VoltaireWindow(Adw.ApplicationWindow):
         cfg = load_config()
 
         page = Adw.PreferencesPage()
-        page.set_title("Settings")
+        page.set_title(_("Settings"))
         page.set_icon_name("preferences-system-symbolic")
         win.add(page)
 
         # --- Notifications group ---
         notif_group = Adw.PreferencesGroup()
-        notif_group.set_title("Notifications")
-        notif_group.set_description("Desktop alerts sent by the background daemon")
+        notif_group.set_title(_("Notifications"))
+        notif_group.set_description(_("Desktop alerts sent by the background daemon"))
         page.add(notif_group)
 
         # Enable/disable toggle
         notif_row = Adw.SwitchRow()
-        notif_row.set_title("Enable Notifications")
-        notif_row.set_subtitle("Low battery warnings and charged alerts")
+        notif_row.set_title(_("Enable Notifications"))
+        notif_row.set_subtitle(_("Low battery warnings and charged alerts"))
         notif_row.set_active(
             _cfg_get(cfg, "getboolean", "notifications", "enabled", True))
         notif_group.add(notif_row)
 
         # Low battery threshold
         low_row = Adw.SpinRow.new_with_range(1, 50, 1)
-        low_row.set_title("Low Battery Warning")
-        low_row.set_subtitle("Percentage at which to warn")
+        low_row.set_title(_("Low Battery Warning"))
+        low_row.set_subtitle(_("Percentage at which to warn"))
         low_row.set_value(
             _cfg_get(cfg, "getint", "notifications", "low_battery_pct", 20))
         notif_group.add(low_row)
 
         # Critical battery threshold
         crit_row = Adw.SpinRow.new_with_range(1, 30, 1)
-        crit_row.set_title("Critical Battery Warning")
-        crit_row.set_subtitle("Percentage at which to send urgent alert")
+        crit_row.set_title(_("Critical Battery Warning"))
+        crit_row.set_subtitle(_("Percentage at which to send urgent alert"))
         crit_row.set_value(
             _cfg_get(cfg, "getint", "notifications", "critical_battery_pct", 10))
         notif_group.add(crit_row)
 
         # --- Daemon group ---
         daemon_group = Adw.PreferencesGroup()
-        daemon_group.set_title("Data Collection")
-        daemon_group.set_description("Controls the background daemon sampling rate")
+        daemon_group.set_title(_("Data Collection"))
+        daemon_group.set_description(_("Controls the background daemon sampling rate"))
         page.add(daemon_group)
 
         interval_row = Adw.SpinRow.new_with_range(10, 300, 10)
-        interval_row.set_title("Sampling Interval")
-        interval_row.set_subtitle("Seconds between battery readings")
+        interval_row.set_title(_("Sampling Interval"))
+        interval_row.set_subtitle(_("Seconds between battery readings"))
         interval_row.set_value(
             _cfg_get(cfg, "getint", "daemon", "interval_seconds", 60))
         daemon_group.add(interval_row)
 
         # --- Data Export group ---
         export_group = Adw.PreferencesGroup()
-        export_group.set_title("Data Export")
-        export_group.set_description("Export the recorded battery samples to a CSV file")
+        export_group.set_title(_("Data Export"))
+        export_group.set_description(_("Export the recorded battery samples to a CSV file"))
         page.add(export_group)
 
         export_row = Adw.ActionRow()
-        export_row.set_title("Export Battery History")
-        export_row.set_subtitle("Every sample from the last 30 days")
-        export_btn = Gtk.Button(label="Export…")
+        export_row.set_title(_("Export Battery History"))
+        export_row.set_subtitle(_("Every sample from the last 30 days"))
+        export_btn = Gtk.Button(label=_("Export…"))
         export_btn.set_valign(Gtk.Align.CENTER)
         export_btn.connect("clicked", self._export_csv, win)
         export_row.add_suffix(export_btn)
@@ -521,9 +526,9 @@ class VoltaireWindow(Adw.ApplicationWindow):
         save_row = Adw.ActionRow()
         # Row titles are Pango markup: a bare "&" fails to parse and the
         # title is dropped, so it has to be written as an entity.
-        save_row.set_title("Apply &amp; Restart Daemon")
-        save_row.set_subtitle("Saves settings and restarts the background service")
-        save_btn = Gtk.Button(label="Apply")
+        save_row.set_title(_("Apply & Restart Daemon").replace("&", "&amp;"))
+        save_row.set_subtitle(_("Saves settings and restarts the background service"))
+        save_btn = Gtk.Button(label=_("Apply"))
         save_btn.add_css_class("suggested-action")
         save_btn.set_valign(Gtk.Align.CENTER)
         save_btn.connect("clicked", self._save_preferences,
@@ -571,7 +576,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
             win.close()
         else:
             toast = Adw.Toast.new(
-                "Settings saved, but the daemon could not be restarted")
+                _("Settings saved, but the daemon could not be restarted"))
             toast.set_timeout(6)
             win.add_toast(toast)
 
@@ -598,7 +603,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
     def _export_csv(self, _btn, prefs_win):
         """Open a save dialog and write all battery history to CSV."""
         dialog = Gtk.FileDialog()
-        dialog.set_title("Export Battery History")
+        dialog.set_title(_("Export Battery History"))
         dialog.set_initial_name(
             f"voltaire-export-{datetime.now().strftime('%Y-%m-%d')}.csv"
         )
@@ -612,13 +617,13 @@ class VoltaireWindow(Adw.ApplicationWindow):
             try:
                 self._write_csv(path)
                 # Show a brief toast in the prefs window
-                toast = Adw.Toast.new(f"Exported to {path}")
+                toast = Adw.Toast.new(_("Exported to {path}").format(path=path))
                 toast.set_timeout(4)
                 prefs_win.add_toast(toast)
                 log.info("Exported battery history to %s", path)
             except Exception as e:
                 log.exception("CSV export failed")
-                toast = Adw.Toast.new(f"Export failed: {e}")
+                toast = Adw.Toast.new(_("Export failed: {error}").format(error=e))
                 prefs_win.add_toast(toast)
 
         dialog.save(prefs_win, None, on_save)
@@ -672,16 +677,16 @@ class VoltaireWindow(Adw.ApplicationWindow):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         page.set_valign(Gtk.Align.CENTER)
         page.set_halign(Gtk.Align.CENTER)
-        self.stack.add_titled(page, "nobattery", "No Battery")
+        self.stack.add_titled(page, "nobattery", _("No Battery"))
         icon = Gtk.Image.new_from_icon_name("battery-missing-symbolic")
         icon.set_pixel_size(64)
         page.append(icon)
-        label = Gtk.Label(label="No Battery Detected")
+        label = Gtk.Label(label=_("No Battery Detected"))
         label.add_css_class("title-1")
         page.append(label)
         desc = Gtk.Label(
-            label="Voltaire could not find a battery.\n"
-                  "No Battery-type device found in /sys/class/power_supply/.")
+            label=_("Voltaire could not find a battery.\n"
+                  "No Battery-type device found in /sys/class/power_supply/."))
         desc.add_css_class("dim-label")
         desc.set_justify(Gtk.Justification.CENTER)
         page.append(desc)
@@ -691,7 +696,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
     # ------------------------------------------------------------------
     def _build_dashboard(self):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.stack.add_titled(page, "dashboard", "Dashboard")
+        self.stack.add_titled(page, "dashboard", _("Dashboard"))
         self.stack.get_page(page).set_icon_name("battery-good-symbolic")
 
         scroll = Gtk.ScrolledWindow()
@@ -718,51 +723,51 @@ class VoltaireWindow(Adw.ApplicationWindow):
         inner.append(self.status_label)
 
         stats_group = Adw.PreferencesGroup()
-        stats_group.set_title("Current")
+        stats_group.set_title(_("Current"))
         inner.append(stats_group)
 
         self.power_row = Adw.ActionRow()
-        self.power_row.set_title("Power Draw")
+        self.power_row.set_title(_("Power Draw"))
         self.power_row.set_icon_name("thunderbolt-symbolic")
         self.power_suffix_label = Gtk.Label(label="—")
         self.power_row.add_suffix(self.power_suffix_label)
         stats_group.add(self.power_row)
 
         self.time_row = Adw.ActionRow()
-        self.time_row.set_title("Time Remaining")
+        self.time_row.set_title(_("Time Remaining"))
         self.time_row.set_icon_name("alarm-symbolic")
         self.time_suffix_label = Gtk.Label(label="—")
         self.time_row.add_suffix(self.time_suffix_label)
         stats_group.add(self.time_row)
 
         self.energy_row = Adw.ActionRow()
-        self.energy_row.set_title("Energy")
+        self.energy_row.set_title(_("Energy"))
         self.energy_row.set_icon_name("battery-good-symbolic")
         self.energy_suffix_label = Gtk.Label(label="—")
         self.energy_row.add_suffix(self.energy_suffix_label)
         stats_group.add(self.energy_row)
 
         self.threshold_row = Adw.ActionRow()
-        self.threshold_row.set_title("Charge Thresholds")
+        self.threshold_row.set_title(_("Charge Thresholds"))
         self.threshold_row.set_icon_name("preferences-other-symbolic")
         self.threshold_suffix_label = Gtk.Label(label="—")
         self.threshold_row.add_suffix(self.threshold_suffix_label)
         stats_group.add(self.threshold_row)
 
         drain_group = Adw.PreferencesGroup()
-        drain_group.set_title("Drain Rate")
+        drain_group.set_title(_("Drain Rate"))
         inner.append(drain_group)
 
         self.drain_current_row = Adw.ActionRow()
-        self.drain_current_row.set_title("Current")
-        self.drain_current_row.set_subtitle("Based on current power draw")
+        self.drain_current_row.set_title(_("Current"))
+        self.drain_current_row.set_subtitle(_("Based on current power draw"))
         self.drain_current_suffix = Gtk.Label(label="—")
         self.drain_current_row.add_suffix(self.drain_current_suffix)
         drain_group.add(self.drain_current_row)
 
         self.drain_session_row = Adw.ActionRow()
-        self.drain_session_row.set_title("Session Average")
-        self.drain_session_row.set_subtitle("Current awake stretch on battery")
+        self.drain_session_row.set_title(_("Session Average"))
+        self.drain_session_row.set_subtitle(_("Current awake stretch on battery"))
         self.drain_session_suffix = Gtk.Label(label="—")
         self.drain_session_row.add_suffix(self.drain_session_suffix)
         drain_group.add(self.drain_session_row)
@@ -779,7 +784,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self._history_t_min = (now - timedelta(hours=24)).timestamp()
 
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.stack.add_titled(page, "history", "History")
+        self.stack.add_titled(page, "history", _("History"))
         self.stack.get_page(page).set_icon_name("document-open-recent-symbolic")
 
         # --- single header row: [buttons left] [legend centre] [timestamp right] ---
@@ -811,12 +816,12 @@ class VoltaireWindow(Adw.ApplicationWindow):
         legend_grid.set_column_spacing(4)
         legend_grid.set_row_spacing(2)
         legend_entries = [
-            ("#3584e4", "On Battery"),
+            ("#3584e4", _("On Battery")),
             # "On AC" not "Charging" — the segment is green whenever the
             # adapter is connected, including when the firmware holds the
             # level flat between the charge thresholds.
-            ("#2ec27e", "On AC"),
-            ("#808080", "AC state uncertain"),
+            ("#2ec27e", _("On AC")),
+            ("#808080", _("AC state uncertain")),
         ]
         for row_i, (color_css, text) in enumerate(legend_entries):
             swatch = Gtk.Label()
@@ -837,7 +842,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         chart_box.set_margin_start(8); chart_box.set_margin_end(8)
         scroll.set_child(chart_box)
 
-        lbl1 = Gtk.Label(label="Battery Level (%)")
+        lbl1 = Gtk.Label(label=_("Battery Level (%)"))
         lbl1.set_halign(Gtk.Align.START)
         lbl1.add_css_class("heading")
         chart_box.append(lbl1)
@@ -848,7 +853,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self.level_area.set_draw_func(self._draw_level_chart)
         chart_box.append(self.level_area)
 
-        lbl2 = Gtk.Label(label="Power Draw (W)")
+        lbl2 = Gtk.Label(label=_("Power Draw (W)"))
         lbl2.set_halign(Gtk.Align.START)
         lbl2.add_css_class("heading")
         lbl2.set_margin_top(8)
@@ -1002,9 +1007,10 @@ class VoltaireWindow(Adw.ApplicationWindow):
         if self._history_data:
             latest = self._history_data[-1]["ts"]
             self._hist_timestamp.set_label(
-                f"Latest: {latest.hour}:{latest.minute:02d}")
+                _("Latest: {time}").format(
+                    time=f"{latest.hour}:{latest.minute:02d}"))
         else:
-            self._hist_timestamp.set_label("No data")
+            self._hist_timestamp.set_label(_("No data"))
 
         self.level_area.queue_draw()
         self.power_area.queue_draw()
@@ -1050,7 +1056,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
     # ------------------------------------------------------------------
     def _build_health(self):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.stack.add_titled(page, "health", "Health")
+        self.stack.add_titled(page, "health", _("Health"))
         self.stack.get_page(page).set_icon_name("dialog-information-symbolic")
 
         scroll = Gtk.ScrolledWindow()
@@ -1072,40 +1078,40 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self.health_label.set_markup("<span size='48000'>—%</span>")
         inner.append(self.health_label)
 
-        self.health_desc = Gtk.Label(label="Battery Health")
+        self.health_desc = Gtk.Label(label=_("Battery Health"))
         self.health_desc.add_css_class("dim-label")
         inner.append(self.health_desc)
 
         health_group = Adw.PreferencesGroup()
-        health_group.set_title("Battery Details")
+        health_group.set_title(_("Battery Details"))
         inner.append(health_group)
 
         self.design_cap_row = Adw.ActionRow()
-        self.design_cap_row.set_title("Design Capacity")
+        self.design_cap_row.set_title(_("Design Capacity"))
         self.design_cap_suffix = Gtk.Label(label="—")
         self.design_cap_row.add_suffix(self.design_cap_suffix)
         health_group.add(self.design_cap_row)
 
         self.full_cap_row = Adw.ActionRow()
-        self.full_cap_row.set_title("Current Full Capacity")
+        self.full_cap_row.set_title(_("Current Full Capacity"))
         self.full_cap_suffix = Gtk.Label(label="—")
         self.full_cap_row.add_suffix(self.full_cap_suffix)
         health_group.add(self.full_cap_row)
 
         self.cycle_row = Adw.ActionRow()
-        self.cycle_row.set_title("Charge Cycles")
+        self.cycle_row.set_title(_("Charge Cycles"))
         self.cycle_suffix = Gtk.Label(label="—")
         self.cycle_row.add_suffix(self.cycle_suffix)
         health_group.add(self.cycle_row)
 
         self.voltage_row = Adw.ActionRow()
-        self.voltage_row.set_title("Voltage")
+        self.voltage_row.set_title(_("Voltage"))
         self.voltage_suffix = Gtk.Label(label="—")
         self.voltage_row.add_suffix(self.voltage_suffix)
         health_group.add(self.voltage_row)
 
         # --- Health history chart ---
-        hist_lbl = Gtk.Label(label="Full Capacity Over Time (Wh)")
+        hist_lbl = Gtk.Label(label=_("Full Capacity Over Time (Wh)"))
         hist_lbl.set_halign(Gtk.Align.START)
         hist_lbl.add_css_class("heading")
         hist_lbl.set_margin_top(8)
@@ -1155,8 +1161,10 @@ class VoltaireWindow(Adw.ApplicationWindow):
         if len(rows) < MIN_DAYS:
             days_left = MIN_DAYS - len(rows)
             self._health_chart_placeholder.set_label(
-                f"Collecting data — {days_left} more day{'s' if days_left != 1 else ''} needed "
-                f"before the capacity trend chart is available."
+                ngettext(
+                    "Collecting data — {days} more day needed before the capacity trend chart is available.",
+                    "Collecting data — {days} more days needed before the capacity trend chart is available.",
+                    days_left).format(days=days_left)
             )
             self._health_chart_placeholder.set_visible(True)
             self.health_area.set_visible(False)
@@ -1327,7 +1335,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
     # ------------------------------------------------------------------
     def _build_processes(self):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.stack.add_titled(page, "processes", "Processes")
+        self.stack.add_titled(page, "processes", _("Processes"))
         self.stack.get_page(page).set_icon_name("system-run-symbolic")
 
         top_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -1339,7 +1347,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         top_box.append(window_box)
 
         self.proc_time_window = "1h"
-        for label, value in [("1 Hour", "1h"), ("24 Hours", "24h")]:
+        for label, value in [(_("1 Hour"), "1h"), (_("24 Hours"), "24h")]:
             btn = Gtk.ToggleButton(label=label)
             btn.set_active(value == "1h")
             btn.connect("toggled", self._on_proc_window_toggled, value)
@@ -1349,7 +1357,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
             else:
                 self._proc_btn_24h = btn
 
-        desc = Gtk.Label(label="Top processes by CPU time (proxy for battery impact)")
+        desc = Gtk.Label(label=_("Top processes by CPU time (proxy for battery impact)"))
         desc.add_css_class("dim-label"); desc.set_wrap(True)
         top_box.append(desc)
 
@@ -1368,7 +1376,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         clamp.set_child(inner)
 
         self.proc_group = Adw.PreferencesGroup()
-        self.proc_group.set_title("Top Consumers")
+        self.proc_group.set_title(_("Top Consumers"))
         inner.append(self.proc_group)
         self.proc_rows = []
 
@@ -1407,8 +1415,8 @@ class VoltaireWindow(Adw.ApplicationWindow):
 
         if not rows:
             row = Adw.ActionRow()
-            row.set_title("No data yet")
-            row.set_subtitle("Waiting for process snapshots to accumulate")
+            row.set_title(_("No data yet"))
+            row.set_subtitle(_("Waiting for process snapshots to accumulate"))
             self.proc_group.add(row); self.proc_rows.append(row)
             return True
 
@@ -1423,7 +1431,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
                 time_str = f"{total_ms/1000:.1f}s"
 
             row = Adw.ActionRow()
-            row.set_title(name); row.set_subtitle(f"CPU: {time_str}")
+            row.set_title(name); row.set_subtitle(_("CPU: {time}").format(time=time_str))
             bar = Gtk.LevelBar()
             bar.set_min_value(0); bar.set_max_value(max_cpu); bar.set_value(total_ms)
             bar.set_size_request(120, -1); bar.set_valign(Gtk.Align.CENTER)
@@ -1443,7 +1451,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
         self.pct_label.set_markup(f"<span size='48000'>{pct}%</span>")
 
         status = bat["status"] or "Unknown"
-        self.status_label.set_label(status)
+        self.status_label.set_label(_(status))
 
         if bat["power_now_uw"] is not None:
             self.power_suffix_label.set_label(f"{bat['power_now_uw']/1_000_000:.1f} W")
@@ -1471,7 +1479,7 @@ class VoltaireWindow(Adw.ApplicationWindow):
             if status == "Discharging":
                 hours = bat["energy_now_uwh"] / self._power_ema
                 self.time_suffix_label.set_label(f"{int(hours)}h {int((hours%1)*60)}m")
-                self.time_row.set_title("Time Remaining")
+                self.time_row.set_title(_("Time Remaining"))
             elif status == "Charging" and bat["energy_full_uwh"]:
                 # Charge target respects the firmware end threshold — with a
                 # 75–80% threshold setup the battery stops at 80%, so
@@ -1483,10 +1491,10 @@ class VoltaireWindow(Adw.ApplicationWindow):
                 remaining = max(target - bat["energy_now_uwh"], 0)
                 hours = remaining / self._power_ema
                 self.time_suffix_label.set_label(f"{int(hours)}h {int((hours%1)*60)}m")
-                self.time_row.set_title("Time to Full")
+                self.time_row.set_title(_("Time to Full"))
             else:
                 self.time_suffix_label.set_label("—")
-                self.time_row.set_title("Time Remaining")
+                self.time_row.set_title(_("Time Remaining"))
         else:
             self.time_suffix_label.set_label("—")
 
@@ -1519,20 +1527,20 @@ class VoltaireWindow(Adw.ApplicationWindow):
             # Only say "charging" when it is: on AC the pack is often idle
             # ("Not charging" between the thresholds, or "Full").
             if status == "Charging":
-                idle = "— (charging)"
+                idle = _("— (charging)")
             elif bat.get("ac_online") == 1:
-                idle = "— (on AC)"
+                idle = _("— (on AC)")
             else:
                 idle = "—"
             self.drain_current_suffix.set_label(idle)
             self.drain_session_suffix.set_label(idle)
-            self.drain_session_row.set_subtitle("Current awake stretch on battery")
+            self.drain_session_row.set_subtitle(_("Current awake stretch on battery"))
             return
 
         if bat["power_now_uw"] and bat["energy_full_uwh"] and bat["energy_full_uwh"] > 0:
             rate = (bat["power_now_uw"] / 1_000_000) / (bat["energy_full_uwh"] / 1_000_000) * 100
             self.drain_current_suffix.set_label(f"{rate:.1f}%/hr")
-            self.drain_current_row.set_subtitle("Based on current power draw")
+            self.drain_current_row.set_subtitle(_("Based on current power draw"))
         else:
             self.drain_current_suffix.set_label("—")
 
@@ -1582,11 +1590,11 @@ class VoltaireWindow(Adw.ApplicationWindow):
                 if elapsed_hours > 0.05 and drain > 0:
                     self.drain_session_suffix.set_label(f"{drain/elapsed_hours:.1f}%/hr")
                 else:
-                    self.drain_session_suffix.set_label("Calculating...")
+                    self.drain_session_suffix.set_label(_("Calculating..."))
             else:
-                self.drain_session_suffix.set_label("Calculating...")
+                self.drain_session_suffix.set_label(_("Calculating..."))
         else:
-            self.drain_session_suffix.set_label("No data")
+            self.drain_session_suffix.set_label(_("No data"))
 
 
 # ------------------------------------------------------------------
