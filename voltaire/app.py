@@ -83,8 +83,9 @@ def _describe_gap(gap):
         if cost["watts"] is not None:
             value += f" · {cost['watts']:.1f} W"
         return title, value
-    # Zero means the clock went backwards across the reboot.
-    duration = (_format_duration(gap["gap_seconds"])
+    # Zero means the clock went backwards across the reboot. A quick restart
+    # takes under a minute; "0 min" would look like a mistake.
+    duration = (_format_duration(max(60, gap["gap_seconds"]))
                 if gap["gap_seconds"] > 0 else "—")
     if gap["kind"] == "shutdown":
         return _("Shut down or logged out"), duration

@@ -434,6 +434,10 @@ class SleepCost(unittest.TestCase):
         self.assertIsNone(gaps.sleep_cost(sleep_gap(kind="shutdown")))
         self.assertIsNotNone(_describe_gap(sleep_gap(kind="shutdown")))
 
+    def test_quick_restart_is_not_shown_as_no_time_at_all(self):
+        self.assertEqual(_describe_gap(sleep_gap(kind="shutdown", total=53)),
+                         ("Shut down or logged out", "1 min"))
+
 
 class SessionAverage(unittest.TestCase):
     def at(self, ts, pct, energy):
