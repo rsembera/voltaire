@@ -1,4 +1,4 @@
-voltaire (1.2.0) UNRELEASED; urgency=medium
+voltaire (1.2.0) stable; urgency=medium
 
   * Sleep report: each sleep on battery is listed under History with its
     length and, where it can be measured, the charge it used and its average
@@ -21,9 +21,9 @@ voltaire (1.2.0) UNRELEASED; urgency=medium
   * Batteries in wireless mice, keyboards and headsets are no longer mistaken
     for the laptop's own, which could hide a low-battery warning.
   * Reliability: version 1.2.0 of the app and daemon starting together on a
-    new database can't clear it; a failure while logging processes no longer loses the battery
-    sample or holds up the database; an unreadable second battery is no
-    longer counted as a loss of charge.
+    new database can't clear it; a failure while logging processes no longer
+    loses the battery sample or holds up the database; an unreadable second
+    battery is no longer counted as a loss of charge.
   * Removed the pre-sleep "charger not charging" hook, which could only show
     its warning as the lid was closing. The daemon's own alert stays. If you
     installed the hook with install.sh, delete it with:
@@ -31,7 +31,7 @@ voltaire (1.2.0) UNRELEASED; urgency=medium
   * After upgrading, restart the daemon so that it starts labelling sleep:
     systemctl --user restart voltaire-daemon.service
 
- -- Richard Sembera <richard@lightinextension.ca>  Sat, 26 Dec 2026 11:00:00 -0500
+ -- Richard Sembera <richard@lightinextension.ca>  Wed, 30 Dec 2026 11:12:26 -0500
 
 voltaire (1.1.5) stable; urgency=medium
 
